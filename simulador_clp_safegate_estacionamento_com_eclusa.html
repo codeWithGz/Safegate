@@ -1,0 +1,1690 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SafeGate PLC — Simulador de Estacionamento com Eclusa</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #020617;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* Estilização de scrollbars para tema industrial dark */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+
+    /* Animações SCADA */
+    @keyframes pulse-fast {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.25; }
+    }
+    .animate-pulse-fast {
+      animation: pulse-fast 0.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+
+    @keyframes beam-alert {
+      0%, 100% { stroke-opacity: 1; stroke-width: 4; }
+      50% { stroke-opacity: 0.3; stroke-width: 2; }
+    }
+    .beam-blocked {
+      animation: beam-alert 0.45s linear infinite;
+    }
+
+    /* Transição suave das cancelas */
+    .gate-arm {
+      transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    /* Efeito de brilho verde nos fios energizados do Ladder */
+    .ladder-wire-on {
+      stroke: #10b981;
+      filter: drop-shadow(0 0 4px rgba(16, 185, 129, 0.75));
+    }
+    .ladder-wire-off {
+      stroke: #475569;
+    }
+    .ladder-clickable {
+      cursor: pointer;
+    }
+    .ladder-clickable:hover rect.hit-bg {
+      fill: rgba(6, 182, 212, 0.16);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-950 text-slate-200 selection:bg-cyan-500/30">
+
+  <!-- ===================== HEADER SCADA ===================== -->
+  <header class="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- Logo & Status PLC -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-600 flex items-center justify-center shadow-lg shadow-emerald-950/50">
+          <svg class="w-6 h-6 text-slate-950" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-extrabold tracking-tight text-white">SafeGate <span class="text-cyan-400">PLC</span></h1>
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              RUN • 50ms
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">Simulador Ladder de Estacionamento com Eclusa (14 Rungs)</p>
+        </div>
+      </div>
+
+      <!-- Controles Globais (Velocidade, Energia, Reset) -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Seletor de Velocidade -->
+        <div class="flex items-center bg-slate-950 border border-slate-800 rounded-lg p-1 text-xs font-mono">
+          <span class="px-2 text-slate-400">Velocidade:</span>
+          <button id="btn-speed-1" onclick="setSimSpeed(1)" class="px-2.5 py-1 rounded-md font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition">1x</button>
+          <button id="btn-speed-2" onclick="setSimSpeed(2)" class="px-2.5 py-1 rounded-md font-bold text-slate-400 hover:text-white transition">2x</button>
+        </div>
+
+        <!-- Disjuntor de Energia -->
+        <button id="btn-power-top" onclick="toggleInput('TemEnergia')" class="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition shadow-sm bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.3">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          <span id="btn-power-top-text">Energia: LIGADA</span>
+        </button>
+
+        <!-- Reset Geral -->
+        <button onclick="resetSimulation()" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          Reset Geral
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================== CONTEÚDO PRINCIPAL ===================== -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto p-4 grid grid-cols-1 xl:grid-cols-12 gap-4">
+
+    <!-- ================= COLUNA ESQUERDA: CENÁRIO + CONTROLES (7 cols) ================= -->
+    <section class="xl:col-span-7 flex flex-col gap-4">
+
+      <!-- Card do Cenário Animado SCADA -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl flex flex-col">
+        <div class="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-900/70">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+            <h2 class="text-sm font-bold text-slate-100">Monitoramento Físico em Tempo Real (SCADA)</h2>
+          </div>
+          <div class="flex items-center gap-3 text-[11px] font-mono text-slate-400">
+            <span>Vagas: <strong id="hud-vagas" class="text-white">0 / 5</strong></span>
+            <span>Status: <strong id="hud-status" class="text-blue-400">VAZIO</strong></span>
+          </div>
+        </div>
+
+        <!-- SVG do Estacionamento -->
+        <div class="relative bg-slate-950 p-2 sm:p-3">
+          <!-- Banner HUD Dinâmico de Simulação -->
+          <div id="scene-hud-banner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-[92%] px-4 py-2 rounded-xl bg-slate-900/95 text-cyan-200 text-xs font-semibold shadow-lg border border-cyan-500/50 backdrop-blur text-center">
+            Simulação em andamento...
+          </div>
+
+          <!-- Banner de Aviso (Lotado / Ação / Obstáculo na Restauração) -->
+          <div id="scene-toast" class="hidden absolute top-14 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-xl bg-red-600/95 text-white text-xs sm:text-sm font-bold shadow-lg border border-red-400/50 backdrop-blur text-center">
+            Estacionamento Lotado! Entrada bloqueada.
+          </div>
+
+          <!-- Banner de Emergência (Falta de Energia) -->
+          <div id="emergency-banner" class="hidden absolute inset-x-4 bottom-4 z-20 px-4 py-2.5 rounded-xl bg-amber-500/95 text-slate-950 text-xs sm:text-sm font-extrabold tracking-wide text-center shadow-lg border-2 border-amber-300 animate-pulse-fast">
+            ⚠ FALTA DE ENERGIA — ABERTURA DE EMERGÊNCIA ATIVA (RUNGS 9, 10 E 11)
+          </div>
+
+          <svg id="parking-svg" viewBox="0 0 840 480" class="w-full h-auto rounded-xl border border-slate-800 bg-[#0b1120] select-none">
+            <defs>
+              <!-- Padrão zebrado para a zona de eclusa -->
+              <pattern id="eclusa-stripes" width="16" height="16" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+                <rect width="8" height="16" fill="#f59e0b" fill-opacity="0.18" />
+                <rect x="8" width="8" height="16" fill="#0f172a" fill-opacity="0.2" />
+              </pattern>
+              <!-- Padrão listrado vermelho/branco para haste da cancela -->
+              <pattern id="gate-stripes" width="14" height="8" patternUnits="userSpaceOnUse">
+                <rect width="7" height="8" fill="#ef4444" />
+                <rect x="7" width="7" height="8" fill="#f8fafc" />
+              </pattern>
+              <!-- Brilho suave -->
+              <filter id="glow-cyan" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="3" result="blur" />
+                <feComposite in="SourceGraphic" in2="blur" operator="over" />
+              </filter>
+            </defs>
+
+            <!-- Fundo / Terreno -->
+            <rect width="840" height="480" fill="#0b1120" />
+            <!-- Grade técnica sutil -->
+            <g stroke="#1e293b" stroke-width="0.6" opacity="0.45">
+              <path d="M0 60 H840 M0 120 H840 M0 180 H840 M0 240 H840 M0 300 H840 M0 360 H840 M0 420 H840" />
+              <path d="M60 0 V480 M120 0 V480 M180 0 V480 M240 0 V480 M300 0 V480 M360 0 V480 M420 0 V480 M480 0 V480 M540 0 V480 M600 0 V480 M660 0 V480 M720 0 V480 M780 0 V480" />
+            </g>
+
+            <!-- ===== RUA EXTERNA (ESQUERDA) ===== -->
+            <rect x="0" y="0" width="95" height="480" fill="#1e293b" />
+            <line x1="47" y1="0" x2="47" y2="480" stroke="#94a3b8" stroke-width="2" stroke-dasharray="14 14" opacity="0.5" />
+            <text x="16" y="245" fill="#64748b" font-size="11" font-family="JetBrains Mono" font-weight="700" transform="rotate(-90 16 245)">VIA PÚBLICA</text>
+
+            <!-- ===== PISTA DE ENTRADA (SUPERIOR) ===== -->
+            <rect x="95" y="45" width="710" height="82" rx="8" fill="#1e293b" stroke="#334155" stroke-width="2" />
+            <!-- Setas de direção na entrada -->
+            <g fill="#475569" opacity="0.7">
+              <polygon points="120,86 135,78 135,83 150,83 150,89 135,89 135,94" transform="rotate(180 135 86)" />
+              <polygon points="320,86 335,78 335,83 350,83 350,89 335,89 335,94" transform="rotate(180 335 86)" />
+            </g>
+            <text x="108" y="37" fill="#38bdf8" font-size="11" font-family="JetBrains Mono" font-weight="700">PISTA DE ENTRADA</text>
+
+            <!-- Sensor Laço Indutivo S_Entrada -->
+            <g id="svg-s-entrada" class="cursor-pointer" onclick="toggleInput('S_Entrada')">
+              <rect id="rect-s-entrada" x="148" y="60" width="58" height="52" rx="6" fill="#0f172a" stroke="#475569" stroke-width="2" stroke-dasharray="5 3" />
+              <text x="177" y="83" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="JetBrains Mono" font-weight="700">S_Entrada</text>
+              <circle id="led-s-entrada" cx="177" cy="98" r="4.5" fill="#334155" />
+            </g>
+
+            <!-- Feixe Antiesmagamento Entrada -->
+            <g id="svg-anti-in" class="cursor-pointer" onclick="toggleInput('Anti_Esmagamento_In')">
+              <rect x="242" y="41" width="12" height="7" rx="2" fill="#64748b" />
+              <rect x="242" y="124" width="12" height="7" rx="2" fill="#64748b" />
+              <line id="beam-anti-in" x1="248" y1="48" x2="248" y2="124" stroke="#ef4444" stroke-width="2" stroke-dasharray="4 4" opacity="0.45" />
+              <text x="260" y="37" fill="#94a3b8" font-size="9" font-family="JetBrains Mono">Anti_Esmag_In</text>
+            </g>
+
+            <!-- Cancela de Entrada (Cancela_In) -->
+            <g id="svg-cancela-in">
+              <!-- Base/Totem da Cancela -->
+              <rect x="226" y="127" width="24" height="22" rx="4" fill="#334155" stroke="#64748b" stroke-width="1.5" />
+              <!-- Semáforo Entrada -->
+              <circle id="sem-in" cx="238" cy="138" r="5.5" fill="#ef4444" stroke="#0f172a" stroke-width="1.5" />
+              <!-- Haste articulada (pivô em 238, 129) -->
+              <g id="arm-cancela-in" class="gate-arm" style="transform-origin: 238px 129px; transform: rotate(0deg);">
+                <rect x="234" y="49" width="8" height="80" rx="3" fill="url(#gate-stripes)" stroke="#0f172a" stroke-width="1" />
+              </g>
+              <circle cx="238" cy="129" r="4" fill="#cbd5e1" />
+              <!-- Anel de Progresso Tempo_Cancela -->
+              <g transform="translate(274, 141)">
+                <circle r="14" fill="#0f172a" stroke="#334155" stroke-width="3" />
+                <circle id="ring-tempo-cancela" r="14" fill="none" stroke="#10b981" stroke-width="3" stroke-dasharray="87.96" stroke-dashoffset="87.96" transform="rotate(-90)" />
+                <text id="txt-tempo-cancela" x="0" y="3.5" text-anchor="middle" fill="#cbd5e1" font-size="8.5" font-family="JetBrains Mono" font-weight="700">0.0s</text>
+              </g>
+            </g>
+
+            <!-- ===== PÁTIO DE ESTACIONAMENTO (CENTRO) ===== -->
+            <rect x="315" y="145" width="490" height="190" rx="12" fill="#111827" stroke="#334155" stroke-width="2" />
+            <!-- Conexão da pista de entrada para o pátio e do pátio para saída -->
+            <rect x="705" y="125" width="95" height="24" fill="#1e293b" />
+            <rect x="705" y="330" width="95" height="28" fill="#1e293b" />
+
+            <!-- Painel LED de Fachada -->
+            <g transform="translate(335, 156)">
+              <rect width="265" height="44" rx="8" fill="#020617" stroke="#334155" stroke-width="1.5" />
+              <text x="12" y="17" fill="#64748b" font-size="9" font-family="JetBrains Mono" font-weight="700">SAFEGATE PAINEL LED</text>
+              <text id="led-panel-count" x="12" y="35" fill="#38bdf8" font-size="16" font-family="JetBrains Mono" font-weight="800">0 / 5 VAGAS</text>
+              <rect id="led-panel-badge" x="155" y="10" width="98" height="24" rx="5" fill="#1d4ed8" />
+              <text id="led-panel-status" x="204" y="26" text-anchor="middle" fill="#ffffff" font-size="11" font-family="JetBrains Mono" font-weight="800">VAZIO</text>
+            </g>
+
+            <!-- 5 Vagas Numeradas -->
+            <g id="parking-slots">
+              <!-- Vaga 1 -->
+              <g transform="translate(335, 215)">
+                <rect width="68" height="104" rx="6" fill="#1e293b" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" />
+                <text x="34" y="18" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono" font-weight="700">VAGA 1</text>
+              </g>
+              <!-- Vaga 2 -->
+              <g transform="translate(413, 215)">
+                <rect width="68" height="104" rx="6" fill="#1e293b" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" />
+                <text x="34" y="18" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono" font-weight="700">VAGA 2</text>
+              </g>
+              <!-- Vaga 3 -->
+              <g transform="translate(491, 215)">
+                <rect width="68" height="104" rx="6" fill="#1e293b" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" />
+                <text x="34" y="18" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono" font-weight="700">VAGA 3</text>
+              </g>
+              <!-- Vaga 4 -->
+              <g transform="translate(569, 215)">
+                <rect width="68" height="104" rx="6" fill="#1e293b" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" />
+                <text x="34" y="18" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono" font-weight="700">VAGA 4</text>
+              </g>
+              <!-- Vaga 5 -->
+              <g transform="translate(647, 215)">
+                <rect width="68" height="104" rx="6" fill="#1e293b" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" />
+                <text x="34" y="18" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono" font-weight="700">VAGA 5</text>
+              </g>
+            </g>
+
+            <!-- Container para carros estacionados nas vagas -->
+            <g id="parked-cars-layer"></g>
+
+            <!-- ===== PISTA DE SAÍDA COM ECLUSA (INFERIOR) ===== -->
+            <rect x="95" y="355" width="710" height="82" rx="8" fill="#1e293b" stroke="#334155" stroke-width="2" />
+            <text x="580" y="454" fill="#f59e0b" font-size="11" font-family="JetBrains Mono" font-weight="700">PISTA DE SAÍDA (ECLUSA INTERTRAVADA)</text>
+
+            <!-- Zona de Eclusa (entre Cancela_Out_1 e Cancela_Out_2) -->
+            <rect x="255" y="357" width="195" height="78" fill="url(#eclusa-stripes)" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="6 4" />
+            <text x="352" y="370" text-anchor="middle" fill="#fbbf24" font-size="9.5" font-family="JetBrains Mono" font-weight="800">ZONA DE ECLUSA</text>
+
+            <!-- Sensor S_Saida_1 (antes da 1ª cancela de saída) -->
+            <g id="svg-s-saida-1" class="cursor-pointer" onclick="toggleInput('S_Saida_1')">
+              <rect id="rect-s-saida-1" x="495" y="370" width="60" height="52" rx="6" fill="#0f172a" stroke="#475569" stroke-width="2" stroke-dasharray="5 3" />
+              <text x="525" y="393" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="JetBrains Mono" font-weight="700">S_Saida_1</text>
+              <circle id="led-s-saida-1" cx="525" cy="408" r="4.5" fill="#334155" />
+            </g>
+
+            <!-- Cancela_Out_1 (Entrada da Eclusa) -->
+            <g id="svg-cancela-out-1">
+              <rect x="440" y="330" width="24" height="22" rx="4" fill="#334155" stroke="#64748b" stroke-width="1.5" />
+              <circle id="sem-out-1" cx="452" cy="341" r="5.5" fill="#ef4444" stroke="#0f172a" stroke-width="1.5" />
+              <g id="arm-cancela-out-1" class="gate-arm" style="transform-origin: 452px 353px; transform: rotate(0deg);">
+                <rect x="448" y="353" width="8" height="80" rx="3" fill="url(#gate-stripes)" stroke="#0f172a" stroke-width="1" />
+              </g>
+              <circle cx="452" cy="353" r="4" fill="#cbd5e1" />
+              <text x="452" y="324" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="JetBrains Mono" font-weight="700">Out_1</text>
+            </g>
+
+            <!-- Sensor S_Saida_2 (Dentro da Eclusa) -->
+            <g id="svg-s-saida-2" class="cursor-pointer" onclick="toggleInput('S_Saida_2')">
+              <rect id="rect-s-saida-2" x="322" y="376" width="60" height="48" rx="6" fill="#0f172a" stroke="#475569" stroke-width="2" stroke-dasharray="5 3" />
+              <text x="352" y="397" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="JetBrains Mono" font-weight="700">S_Saida_2</text>
+              <circle id="led-s-saida-2" cx="352" cy="412" r="4.5" fill="#334155" />
+            </g>
+
+            <!-- Feixe Antiesmagamento Saída (Anti_Esmagamento_Out) -->
+            <g id="svg-anti-out" class="cursor-pointer" onclick="toggleInput('Anti_Esmagamento_Out')">
+              <rect x="262" y="351" width="12" height="7" rx="2" fill="#64748b" />
+              <rect x="262" y="434" width="12" height="7" rx="2" fill="#64748b" />
+              <line id="beam-anti-out" x1="268" y1="358" x2="268" y2="434" stroke="#ef4444" stroke-width="2" stroke-dasharray="4 4" opacity="0.45" />
+              <text x="278" y="454" fill="#94a3b8" font-size="9" font-family="JetBrains Mono">Anti_Esmag_Out</text>
+            </g>
+
+            <!-- Cancela_Out_2 (Saída da Eclusa) -->
+            <g id="svg-cancela-out-2">
+              <rect x="239" y="330" width="24" height="22" rx="4" fill="#334155" stroke="#64748b" stroke-width="1.5" />
+              <circle id="sem-out-2" cx="251" cy="341" r="5.5" fill="#ef4444" stroke="#0f172a" stroke-width="1.5" />
+              <g id="arm-cancela-out-2" class="gate-arm" style="transform-origin: 251px 353px; transform: rotate(0deg);">
+                <rect x="247" y="353" width="8" height="80" rx="3" fill="url(#gate-stripes)" stroke="#0f172a" stroke-width="1" />
+              </g>
+              <circle cx="251" cy="353" r="4" fill="#cbd5e1" />
+              <text x="251" y="324" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="JetBrains Mono" font-weight="700">Out_2</text>
+              <!-- Cadeado Vermelho Pulsante (Intertravamento Rung 5) -->
+              <g id="lock-out-2" class="hidden animate-pulse-fast" transform="translate(237, 378)">
+                <rect x="0" y="10" width="28" height="22" rx="5" fill="#dc2626" stroke="#fecaca" stroke-width="1.8" />
+                <path d="M6 10 V6 A8 8 0 0 1 22 6 V10" fill="none" stroke="#fecaca" stroke-width="2.6" />
+                <circle cx="14" cy="20" r="2.6" fill="#fef2f2" />
+                <rect x="12.8" y="21" width="2.4" height="5" rx="1" fill="#fef2f2" />
+              </g>
+              <!-- Anel de Progresso Tempo_Saida -->
+              <g transform="translate(212, 339)">
+                <circle r="14" fill="#0f172a" stroke="#334155" stroke-width="3" />
+                <circle id="ring-tempo-saida" r="14" fill="none" stroke="#10b981" stroke-width="3" stroke-dasharray="87.96" stroke-dashoffset="87.96" transform="rotate(-90)" />
+                <text id="txt-tempo-saida" x="0" y="3.5" text-anchor="middle" fill="#cbd5e1" font-size="8.5" font-family="JetBrains Mono" font-weight="700">0.0s</text>
+              </g>
+            </g>
+
+            <!-- Obstáculos Visuais (quando usuário clica em Simular Obstrução) -->
+            <g id="obstacle-in" class="hidden">
+              <polygon points="248,74 260,96 236,96" fill="#f59e0b" stroke="#0f172a" stroke-width="1.5" />
+              <text x="248" y="93" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="900">!</text>
+            </g>
+            <g id="obstacle-out" class="hidden">
+              <polygon points="268,384 280,406 256,406" fill="#f59e0b" stroke="#0f172a" stroke-width="1.5" />
+              <text x="268" y="403" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="900">!</text>
+            </g>
+
+            <!-- Camada de Carros Animados em Movimento -->
+            <g id="moving-cars-layer"></g>
+
+            <!-- Overlay de Falta de Energia -->
+            <g id="power-outage-overlay" class="hidden" pointer-events="none">
+              <rect width="840" height="480" fill="#020617" fill-opacity="0.58" />
+              <circle cx="238" cy="138" r="24" fill="#f59e0b" fill-opacity="0.28" class="animate-pulse-fast" />
+              <circle cx="452" cy="341" r="24" fill="#f59e0b" fill-opacity="0.28" class="animate-pulse-fast" />
+              <circle cx="251" cy="341" r="24" fill="#f59e0b" fill-opacity="0.28" class="animate-pulse-fast" />
+            </g>
+          </svg>
+        </div>
+
+        <!-- Botões de Cenário Automático (1 Clique) -->
+        <div class="p-3.5 border-t border-slate-800 bg-slate-900/80 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          <button id="btn-car-in" onclick="spawnEntryCar()" class="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg shadow-emerald-950/50 transition active:scale-[0.98]">
+            <span>🚗</span>
+            <span>Enviar Carro</span>
+          </button>
+
+          <button id="btn-car-out" onclick="spawnExitCar()" class="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold shadow-lg shadow-cyan-950/50 transition active:scale-[0.98]">
+            <span>🚙</span>
+            <span>Retirar Carro</span>
+          </button>
+
+          <button id="btn-two-cars-out" onclick="spawnTwoExitCars()" class="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 text-xs font-extrabold shadow-lg shadow-amber-950/50 transition active:scale-[0.98] col-span-2 sm:col-span-1">
+            <span>🚙🚗</span>
+            <span>2 Carros Saindo</span>
+          </button>
+
+          <button id="btn-obstruct-in" onclick="toggleObstruction('in')" class="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 text-xs font-bold transition active:scale-[0.98]">
+            <span>🚧</span>
+            <span id="btn-obstruct-in-text">Obst. Entrada</span>
+          </button>
+
+          <button id="btn-obstruct-out" onclick="toggleObstruction('out')" class="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 text-xs font-bold transition active:scale-[0.98]">
+            <span>🚧</span>
+            <span id="btn-obstruct-out-text">Obst. Saída</span>
+          </button>
+
+          <button id="btn-power-action" onclick="toggleInput('TemEnergia')" class="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/40 text-xs font-bold transition active:scale-[0.98]">
+            <span>⚡</span>
+            <span id="btn-power-action-text">Cortar Energia</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Card de Controle Manual das Entradas do CLP -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-sm font-bold text-white">Painel de Entradas Manuais (Sensores & Chaves do CLP)</h3>
+            <p class="text-xs text-slate-400">Alterne qualquer entrada diretamente para testar o comportamento das 14 rungs.</p>
+          </div>
+        </div>
+
+        <div id="manual-inputs-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <!-- Renderizado dinamicamente via JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= COLUNA DIREITA: LADDER VIVO & TABELA/LOG (5 cols) ================= -->
+    <section class="xl:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl shadow-xl flex flex-col overflow-hidden min-h-[620px]">
+      <!-- Abas -->
+      <div class="flex border-b border-slate-800 bg-slate-950/60">
+        <button id="tab-btn-ladder" onclick="switchTab('ladder')" class="flex-1 py-3 px-4 text-xs sm:text-sm font-bold border-b-2 border-emerald-400 text-emerald-400 bg-slate-900/80 transition">
+          Diagrama Ladder Vivo (14 Rungs)
+        </button>
+        <button id="tab-btn-vars" onclick="switchTab('vars')" class="flex-1 py-3 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+          Variáveis (Tags) & Log de Eventos
+        </button>
+      </div>
+
+      <!-- Conteúdo Aba 1: Diagrama Ladder Vivo -->
+      <div id="tab-ladder" class="flex-1 overflow-y-auto p-3 bg-[#0b1120]">
+        <div class="mb-2 flex items-center justify-between text-[11px] text-slate-400 px-1">
+          <span class="font-mono text-emerald-400">● Energizado</span>
+        </div>
+        <div id="ladder-container" class="flex flex-col gap-1.5">
+          <!-- 11 Rungs em SVG renderizadas aqui -->
+        </div>
+      </div>
+
+      <!-- Conteúdo Aba 2: Tabela de Variáveis & Log -->
+      <div id="tab-vars" class="hidden flex-1 flex flex-col overflow-hidden">
+        <!-- Tabela de Variáveis -->
+        <div class="p-3 overflow-y-auto max-h-[55%] border-b border-slate-800">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Tabela de Variáveis do CLP</h3>
+          <div class="overflow-x-auto rounded-xl border border-slate-800">
+            <table class="w-full text-left text-xs font-mono">
+              <thead class="bg-slate-950 text-slate-400">
+                <tr>
+                  <th class="py-2 px-3">Nome</th>
+                  <th class="py-2 px-3">Tipo</th>
+                  <th class="py-2 px-3">Valor / Estado</th>
+                </tr>
+              </thead>
+              <tbody id="vars-table-body" class="divide-y divide-slate-800/80 bg-slate-900/50">
+                <!-- Preenchido via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Console de Log de Eventos -->
+        <div class="flex-1 flex flex-col p-3 bg-slate-950/70 overflow-hidden">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Log de Eventos do CLP</h3>
+            <button onclick="clearLog()" class="text-[11px] text-slate-400 hover:text-white underline">Limpar</button>
+          </div>
+          <div id="event-log" class="flex-1 overflow-y-auto font-mono text-[11px] space-y-1.5 pr-1">
+            <!-- Logs inseridos aqui -->
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===================== SCRIPT DO SIMULADOR CLP + ANIMAÇÃO ===================== -->
+  <script>
+    /*************************************************************************
+     * 1. ESTADO DO CLP (FIEL À ESPECIFICAÇÃO DE 14 RUNGS)
+     *************************************************************************/
+    const SCAN_MS = 50; // Ciclo de varredura a cada 50ms
+    let simSpeed = 1;   // Multiplicador de velocidade (1x ou 2x)
+    let obstructionIn = false;
+    let obstructionOut = false;
+
+    const plc = {
+      // Entradas (Inputs)
+      inputs: {
+        S_Entrada: false,
+        Anti_Esmagamento_In: false,
+        S_Saida_1: false,
+        S_Saida_2: false,
+        Anti_Esmagamento_Out: false,
+        TemEnergia: true
+      },
+      // Saídas / Memórias (Outputs)
+      outputs: {
+        Cancela_In: false,
+        Cancela_Out_1: false,
+        Cancela_Out_2: false,
+        Lotado: false,
+        Vazio: true,
+        Emerg_In: false,
+        Emerg_Out1: false,
+        Emerg_Out2: false
+      },
+      // Contador compartilhado ContadorVagas
+      counter: {
+        PV: 5,
+        CV: 0,
+        QU: false,
+        QD: true,
+        prevCU: false,
+        prevCD: false
+      },
+      // Temporizadores TON (Timer On-Delay)
+      timers: {
+        Tempo_Cancela: { IN: false, PT: 5000, ET: 0, Q: false },
+        Tempo_Saida:   { IN: false, PT: 5000, ET: 0, Q: false }
+      },
+      // Estados energizados de cada segmento das 14 rungs (para desenhar o Ladder ao vivo)
+      rungPower: {}
+    };
+
+    // Metadados das entradas para o painel manual
+    const INPUT_META = [
+      { key: 'S_Entrada', label: 'S_Entrada', desc: 'Sensor presença entrada' },
+      { key: 'Anti_Esmagamento_In', label: 'Anti_Esmag_In', desc: 'Feixe cancela entrada' },
+      { key: 'S_Saida_1', label: 'S_Saida_1', desc: 'Sensor antes Out_1' },
+      { key: 'S_Saida_2', label: 'S_Saida_2', desc: 'Sensor dentro da eclusa' },
+      { key: 'Anti_Esmagamento_Out', label: 'Anti_Esmag_Out', desc: 'Feixe cancelas saída' },
+      { key: 'TemEnergia', label: 'TemEnergia', desc: 'Alimentação elétrica' }
+    ];
+
+    /*************************************************************************
+     * 2. LOG DE EVENTOS
+     *************************************************************************/
+    const eventLogs = [];
+    function addLog(msg, type = 'info') {
+      const now = new Date();
+      const ms = String(now.getMilliseconds()).padStart(3, '0');
+      const time = `${now.toTimeString().split(' ')[0]}.${ms}`;
+      eventLogs.unshift({ time, msg, type });
+      if (eventLogs.length > 80) eventLogs.pop();
+      renderLog();
+    }
+
+    function clearLog() {
+      eventLogs.length = 0;
+      renderLog();
+    }
+
+    function renderLog() {
+      const el = document.getElementById('event-log');
+      if (!el) return;
+      el.innerHTML = eventLogs.map(item => {
+        const color =
+          item.type === 'danger' ? 'text-red-400' :
+          item.type === 'warn'   ? 'text-amber-400' :
+          item.type === 'ok'     ? 'text-emerald-400' :
+          'text-cyan-300';
+        return `<div class="px-2 py-1 rounded bg-slate-900/90 border border-slate-800/80">
+          <span class="text-slate-500">[${item.time}]</span> <span class="${color}">${item.msg}</span>
+        </div>`;
+      }).join('');
+    }
+
+    /*************************************************************************
+     * 3. CICLO DE VARREDURA DO CLP (SCAN CYCLE - 14 RUNGS EM ORDEM EXATA)
+     *************************************************************************/
+    function scanPLC(dtMs) {
+      const inp = plc.inputs;
+      const out = plc.outputs;
+      const cnt = plc.counter;
+      const tIn = plc.timers.Tempo_Cancela;
+      const tOut = plc.timers.Tempo_Saida;
+      const rp = plc.rungPower;
+
+      // Snapshot anterior para gerar logs precisos de mudanças
+      const prev = {
+        Cancela_In: out.Cancela_In,
+        Cancela_Out_1: out.Cancela_Out_1,
+        Cancela_Out_2: out.Cancela_Out_2,
+        Lotado: out.Lotado,
+        Vazio: out.Vazio,
+        CV: cnt.CV
+      };
+
+      // --- RUNG 1: S_Entrada (NA) E Lotado (NF) ---> SET Cancela_In ---
+      const r1_s1 = inp.S_Entrada;
+      const r1_s2 = r1_s1 && !out.Lotado;
+      if (r1_s2) out.Cancela_In = true;
+      rp.r1 = [true, r1_s1, r1_s2];
+      if (!prev.Cancela_In && out.Cancela_In && inp.TemEnergia) {
+        addLog('Rung 1: S_Entrada ativo & não Lotado → Cancela_In ABERTA (SET)', 'ok');
+      }
+
+      // --- RUNG 2: Cancela_In (NA) ---> ContadorVagas CTU ---> Lotado ( ) ---
+      // Nota: ignora contagem falsa se a abertura ocorreu por falta de energia (Emergência)
+      const r2_cu = out.Cancela_In;
+      if (r2_cu && !cnt.prevCU && inp.TemEnergia && !out.Emerg_In) {
+        cnt.CV += 1;
+        addLog(`Rung 2: Borda de subida em Cancela_In → ContadorVagas.CV = ${cnt.CV}`, 'info');
+      }
+      cnt.prevCU = r2_cu;
+      cnt.QU = cnt.CV >= cnt.PV;
+      cnt.QD = cnt.CV <= 0;
+      out.Lotado = cnt.QU;
+      rp.r2 = [true, r2_cu, cnt.QU];
+      if (!prev.Lotado && out.Lotado) {
+        addLog('Rung 2: Estacionamento LOTADO (CV >= 5)', 'warn');
+      }
+
+      // --- RUNG 3: Cancela_In -> Tempo_Cancela TON(5000ms) -> TemEnergia (NA) E Anti_Esmagamento_In (NF) -> RESET Cancela_In ---
+      tIn.IN = out.Cancela_In;
+      if (tIn.IN) {
+        tIn.ET = Math.min(tIn.PT, tIn.ET + dtMs * simSpeed);
+      } else {
+        tIn.ET = 0;
+      }
+      tIn.Q = tIn.IN && (tIn.ET >= tIn.PT);
+      const r3_afterT = tIn.Q;
+      const r3_afterE = r3_afterT && inp.TemEnergia;
+      const r3_out = r3_afterE && !inp.Anti_Esmagamento_In;
+      if (r3_out) {
+        out.Cancela_In = false;
+        addLog('Rung 3: Tempo_Cancela (5s) concluído → Cancela_In FECHADA (RESET)', 'info');
+      }
+      rp.r3 = [true, tIn.IN, r3_afterT, r3_afterE, r3_out];
+
+      // --- RUNG 4: S_Saida_1 (NA) E Vazio (NF) ---> SET Cancela_Out_1 ---
+      const r4_s1 = inp.S_Saida_1;
+      const r4_s2 = r4_s1 && !out.Vazio;
+      if (r4_s2) out.Cancela_Out_1 = true;
+      rp.r4 = [true, r4_s1, r4_s2];
+      if (!prev.Cancela_Out_1 && out.Cancela_Out_1 && inp.TemEnergia) {
+        addLog('Rung 4: S_Saida_1 ativo & não Vazio → Cancela_Out_1 ABERTA (SET)', 'ok');
+      }
+
+      // --- RUNG 5: S_Saida_2 (NA) E Vazio (NF) E Cancela_Out_1 (NF) ---> SET Cancela_Out_2 ---
+      const r5_s1 = inp.S_Saida_2;
+      const r5_s2 = r5_s1 && !out.Vazio;
+      const r5_s3 = r5_s2 && !out.Cancela_Out_1;
+      if (r5_s3) out.Cancela_Out_2 = true;
+      rp.r5 = [true, r5_s1, r5_s2, r5_s3];
+      if (!prev.Cancela_Out_2 && out.Cancela_Out_2 && inp.TemEnergia) {
+        addLog('Rung 5: Intertravamento liberado (Out_1 fechada) → Cancela_Out_2 ABERTA (SET)', 'ok');
+      }
+
+      // --- RUNG 6: S_Saida_2 (NA) E TemEnergia (NA) E Anti_Esmagamento_Out (NF) ---> RESET Cancela_Out_1 ---
+      const r6_s1 = inp.S_Saida_2;
+      const r6_s2 = r6_s1 && inp.TemEnergia;
+      const r6_s3 = r6_s2 && !inp.Anti_Esmagamento_Out;
+      if (r6_s3) out.Cancela_Out_1 = false;
+      rp.r6 = [true, r6_s1, r6_s2, r6_s3];
+      if (prev.Cancela_Out_1 && !out.Cancela_Out_1) {
+        addLog('Rung 6: Carro na eclusa (S_Saida_2) → Cancela_Out_1 FECHADA (RESET)', 'info');
+      }
+
+      // --- RUNG 7: Cancela_Out_2 (NA) ---> ContadorVagas CTD ---> Vazio ( ) ---
+      // Nota: ignora contagem falsa se a abertura ocorreu por falta de energia (Emergência)
+      const r7_cd = out.Cancela_Out_2;
+      if (r7_cd && !cnt.prevCD && inp.TemEnergia && !out.Emerg_Out2) {
+        if (cnt.CV > 0) cnt.CV -= 1;
+        addLog(`Rung 7: Borda de subida em Cancela_Out_2 → ContadorVagas.CV = ${cnt.CV}`, 'info');
+      }
+      cnt.prevCD = r7_cd;
+      cnt.QU = cnt.CV >= cnt.PV;
+      cnt.QD = cnt.CV <= 0;
+      out.Vazio = cnt.QD;
+      out.Lotado = cnt.QU;
+      rp.r7 = [true, r7_cd, cnt.QD];
+      if (!prev.Vazio && out.Vazio) {
+        addLog('Rung 7: Estacionamento VAZIO (CV = 0)', 'info');
+      }
+
+      // --- RUNG 8: Cancela_Out_2 -> Tempo_Saida TON(5000ms) -> TemEnergia (NA) E Anti_Esmagamento_Out (NF) -> RESET Cancela_Out_2 ---
+      tOut.IN = out.Cancela_Out_2;
+      if (tOut.IN) {
+        tOut.ET = Math.min(tOut.PT, tOut.ET + dtMs * simSpeed);
+      } else {
+        tOut.ET = 0;
+      }
+      tOut.Q = tOut.IN && (tOut.ET >= tOut.PT);
+      const r8_afterT = tOut.Q;
+      const r8_afterE = r8_afterT && inp.TemEnergia;
+      const r8_out = r8_afterE && !inp.Anti_Esmagamento_Out;
+      if (r8_out) {
+        out.Cancela_Out_2 = false;
+        addLog('Rung 8: Tempo_Saida (5s) concluído → Cancela_Out_2 FECHADA (RESET)', 'info');
+      }
+      rp.r8 = [true, tOut.IN, r8_afterT, r8_afterE, r8_out];
+
+      // --- RUNG 9: TemEnergia (NF) ---> SET Cancela_In e SET Emerg_In ---
+      const r9_out = !inp.TemEnergia;
+      if (r9_out) {
+        out.Cancela_In = true;
+        out.Emerg_In = true;
+      }
+      rp.r9 = [true, r9_out];
+
+      // --- RUNG 10: TemEnergia (NF) ---> SET Cancela_Out_1 e SET Emerg_Out1 ---
+      const r10_out = !inp.TemEnergia;
+      if (r10_out) {
+        out.Cancela_Out_1 = true;
+        out.Emerg_Out1 = true;
+      }
+      rp.r10 = [true, r10_out];
+
+      // --- RUNG 11: TemEnergia (NF) ---> SET Cancela_Out_2 e SET Emerg_Out2 ---
+      const r11_out = !inp.TemEnergia;
+      if (r11_out) {
+        out.Cancela_Out_2 = true;
+        out.Emerg_Out2 = true;
+      }
+      rp.r11 = [true, r11_out];
+
+      // --- RUNG 12 (Retorno Energia - Entrada): Emerg_In (NA) E TemEnergia (NA) E Anti_Esmagamento_In (NF) ---> RESET Cancela_In e Emerg_In ---
+      const r12_s1 = out.Emerg_In;
+      const r12_s2 = r12_s1 && inp.TemEnergia;
+      const r12_s3 = r12_s2 && !inp.Anti_Esmagamento_In;
+      if (r12_s3) {
+        out.Cancela_In = false;
+        out.Emerg_In = false;
+        tIn.ET = 0;
+        addLog('Rung 12: Energia restaurada sem obstáculo → Cancela_In FECHADA imediatamente!', 'ok');
+      }
+      rp.r12 = [true, r12_s1, r12_s2, r12_s3];
+
+      // --- RUNG 13 (Retorno Energia - Eclusa 1): Emerg_Out1 (NA) E TemEnergia (NA) E Anti_Esmagamento_Out (NF) ---> RESET Cancela_Out_1 e Emerg_Out1 ---
+      const r13_s1 = out.Emerg_Out1;
+      const r13_s2 = r13_s1 && inp.TemEnergia;
+      const r13_s3 = r13_s2 && !inp.Anti_Esmagamento_Out;
+      if (r13_s3) {
+        out.Cancela_Out_1 = false;
+        out.Emerg_Out1 = false;
+        addLog('Rung 13: Energia restaurada sem obstáculo → Cancela_Out_1 FECHADA imediatamente!', 'ok');
+      }
+      rp.r13 = [true, r13_s1, r13_s2, r13_s3];
+
+      // --- RUNG 14 (Retorno Energia - Eclusa 2): Emerg_Out2 (NA) E TemEnergia (NA) E Anti_Esmagamento_Out (NF) ---> RESET Cancela_Out_2 e Emerg_Out2 ---
+      const r14_s1 = out.Emerg_Out2;
+      const r14_s2 = r14_s1 && inp.TemEnergia;
+      const r14_s3 = r14_s2 && !inp.Anti_Esmagamento_Out;
+      if (r14_s3) {
+        out.Cancela_Out_2 = false;
+        out.Emerg_Out2 = false;
+        tOut.ET = 0;
+        addLog('Rung 14: Energia restaurada sem obstáculo → Cancela_Out_2 FECHADA imediatamente!', 'ok');
+      }
+      rp.r14 = [true, r14_s1, r14_s2, r14_s3];
+
+      // Atualiza toda a interface
+      updateUI();
+    }
+
+    /*************************************************************************
+     * 4. SISTEMA DE VEÍCULOS ANIMADOS (ENTRADA, SAÍDA E 2 CARROS NA ECLUSA)
+     *************************************************************************/
+    const CAR_COLORS = ['#38bdf8', '#f97316', '#a855f7', '#10b981', '#ec4899', '#eab308'];
+    let activeCar = null;    // Cenário de 1 carro (entrada ou saída)
+    let twoCarSim = null;    // Cenário especial de 2 carros tentando sair juntos
+    const SLOT_COORDS = [
+      { x: 369, y: 268 },
+      { x: 447, y: 268 },
+      { x: 525, y: 268 },
+      { x: 603, y: 268 },
+      { x: 681, y: 268 }
+    ];
+
+    function setHudBanner(text, variant = 'info') {
+      const el = document.getElementById('scene-hud-banner');
+      if (!text) {
+        el.classList.add('hidden');
+        return;
+      }
+      el.textContent = text;
+      el.classList.remove('hidden');
+      if (variant === 'danger') {
+        el.className = 'absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-[92%] px-4 py-2 rounded-xl bg-red-600/95 text-white text-xs font-extrabold shadow-lg border border-red-300 backdrop-blur text-center';
+      } else if (variant === 'warn') {
+        el.className = 'absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-[92%] px-4 py-2 rounded-xl bg-amber-500/95 text-slate-950 text-xs font-extrabold shadow-lg border border-amber-200 backdrop-blur text-center';
+      } else {
+        el.className = 'absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-[92%] px-4 py-2 rounded-xl bg-slate-900/95 text-cyan-200 text-xs font-semibold shadow-lg border border-cyan-500/50 backdrop-blur text-center';
+      }
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('scene-toast');
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => toast.classList.add('hidden'), 3500);
+    }
+
+    function spawnEntryCar() {
+      if (activeCar || twoCarSim) {
+        showToast('Aguarde a simulação atual concluir!');
+        return;
+      }
+      const color = CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
+      activeCar = {
+        type: 'entry',
+        x: 35,
+        y: 86,
+        angle: 0,
+        color,
+        state: 'APPROACH_SENSOR',
+        waitTimer: 0
+      };
+      setHudBanner('🚗 Veículo se aproximando do sensor S_Entrada...');
+      addLog('Cenário: Veículo se aproximando da entrada...', 'info');
+    }
+
+    function spawnExitCar() {
+      if (activeCar || twoCarSim) {
+        showToast('Aguarde a simulação atual concluir!');
+        return;
+      }
+      if (plc.counter.CV <= 0) {
+        showToast('Estacionamento vazio! Nenhum carro para retirar.');
+        return;
+      }
+      const color = CAR_COLORS[(plc.counter.CV - 1) % CAR_COLORS.length];
+      activeCar = {
+        type: 'exit',
+        x: 745,
+        y: 396,
+        angle: 180,
+        color,
+        state: 'APPROACH_S1',
+        waitTimer: 0
+      };
+      setHudBanner('🚙 Veículo saindo do pátio em direção à eclusa...');
+      addLog('Cenário: Veículo saindo do pátio em direção à eclusa...', 'info');
+    }
+
+    function spawnTwoExitCars() {
+      if (activeCar || twoCarSim) {
+        showToast('Aguarde a simulação atual concluir!');
+        return;
+      }
+      if (!plc.inputs.TemEnergia) {
+        plc.inputs.TemEnergia = true;
+        addLog('⚡ Energia restaurada automaticamente para iniciar o teste da eclusa.', 'ok');
+      }
+      if (plc.counter.CV < 2) {
+        plc.counter.CV = 2;
+        plc.counter.QU = false;
+        plc.counter.QD = false;
+        plc.outputs.Vazio = false;
+        plc.outputs.Lotado = false;
+        addLog('Cenário 2 Carros: 2 veículos posicionados automaticamente no pátio (CV = 2).', 'warn');
+      }
+
+      twoCarSim = {
+        phase: 'APPROACH_S1',
+        timer: 0,
+        carA: { x: 700, y: 396, angle: 180, color: '#38bdf8', label: 'A' },
+        carB: { x: 770, y: 396, angle: 180, color: '#f97316', label: 'B' }
+      };
+      setHudBanner('🚙🚗 TESTE ECLUSA: Carro A (azul) e Carro B (laranja) tentando sair colados!', 'warn');
+      addLog('🚨 Iniciando simulação: 2 carros tentando sair simultaneamente (efeito carona)!', 'warn');
+    }
+
+    function updateMovingCar(dtMs) {
+      const layer = document.getElementById('moving-cars-layer');
+
+      // --- SIMULAÇÃO DE 2 CARROS SAINDO JUNTOS ---
+      if (twoCarSim) {
+        const sim = twoCarSim;
+        const step = (dtMs / 1000) * 145 * simSpeed;
+        const { carA, carB } = sim;
+
+        if (sim.phase === 'APPROACH_S1') {
+          carA.x -= step;
+          carB.x -= step;
+          if (carA.x <= 525) {
+            carA.x = 525;
+            plc.inputs.S_Saida_1 = true;
+            sim.phase = 'WAIT_OUT_1';
+          }
+        } else if (sim.phase === 'WAIT_OUT_1') {
+          if (plc.outputs.Cancela_Out_1) {
+            setHudBanner('🔓 Cancela_Out_1 abriu! Carro A entra na eclusa e Carro B tenta passar junto...', 'warn');
+            sim.phase = 'TAILGATE_INTO_ECLUSA';
+          }
+        } else if (sim.phase === 'TAILGATE_INTO_ECLUSA') {
+          carA.x -= step;
+          carB.x -= step;
+          // Carro B cola embaixo da Cancela_Out_1 mantendo S_Saida_1 e disparando Anti_Esmagamento_Out
+          if (carB.x <= 515) plc.inputs.S_Saida_1 = true;
+          if (carA.x <= 352) {
+            carA.x = 352;
+            carB.x = 465; // Exatamente sob Cancela_Out_1 / sensor
+            plc.inputs.S_Saida_2 = true;
+            plc.inputs.S_Saida_1 = true;
+            plc.inputs.Anti_Esmagamento_Out = true;
+            sim.phase = 'INTERLOCK_PAUSE';
+            sim.timer = 0;
+            setHudBanner('🔒 INTERTRAVAMENTO ATIVO: 2 carros detectados! Rung 5 bloqueia Cancela_Out_2 enquanto Cancela_Out_1 estiver aberta.', 'danger');
+            addLog('🔒 INTERTRAVAMENTO: Carro B sob Cancela_Out_1 (Anti_Esmag_Out=TRUE) impede fechamento → Rung 5 bloqueia Cancela_Out_2!', 'danger');
+          }
+        } else if (sim.phase === 'INTERLOCK_PAUSE') {
+          sim.timer += dtMs * simSpeed;
+          if (sim.timer >= 4000) {
+            sim.phase = 'CAR_B_REVERSE';
+            setHudBanner('↩ Carro B dá ré para liberar o sensor antiesmagamento e a Cancela_Out_1...', 'warn');
+            addLog('↩ Carro B recuando para fora da zona do sensor...', 'info');
+          }
+        } else if (sim.phase === 'CAR_B_REVERSE') {
+          carB.x += step * 0.85;
+          if (carB.x >= 575) {
+            carB.x = 575;
+            if (!obstructionOut) plc.inputs.Anti_Esmagamento_Out = false;
+            plc.inputs.S_Saida_1 = false;
+            sim.phase = 'WAIT_OUT_2_FOR_A';
+          }
+        } else if (sim.phase === 'WAIT_OUT_2_FOR_A') {
+          // Rung 6 fecha Cancela_Out_1 -> Rung 5 abre Cancela_Out_2
+          if (plc.outputs.Cancela_Out_2) {
+            setHudBanner('✅ Cancela_Out_1 fechou! Rung 5 liberou Cancela_Out_2 → Carro A saindo!', 'info');
+            sim.phase = 'CAR_A_EXIT';
+          }
+        } else if (sim.phase === 'CAR_A_EXIT') {
+          carA.x -= step;
+          if (carA.x < 315) plc.inputs.S_Saida_2 = false;
+          if (!obstructionOut) {
+            plc.inputs.Anti_Esmagamento_Out = (carA.x >= 245 && carA.x <= 292);
+          }
+          if (carA.x <= -35) {
+            if (!obstructionOut) plc.inputs.Anti_Esmagamento_Out = false;
+            sim.phase = 'WAIT_OUT_2_CLOSE';
+            setHudBanner('⏳ Carro A saiu! Aguardando Tempo_Saida (5s) fechar Cancela_Out_2 para Carro B avançar...');
+          }
+        } else if (sim.phase === 'WAIT_OUT_2_CLOSE') {
+          if (!plc.outputs.Cancela_Out_2) {
+            sim.phase = 'CAR_B_APPROACH_S1';
+            setHudBanner('🚙 Cancela_Out_2 fechada! Agora Carro B avança sozinho pela eclusa...');
+          }
+        } else if (sim.phase === 'CAR_B_APPROACH_S1') {
+          carB.x -= step;
+          if (carB.x <= 525) {
+            carB.x = 525;
+            plc.inputs.S_Saida_1 = true;
+            sim.phase = 'CAR_B_WAIT_OUT_1';
+          }
+        } else if (sim.phase === 'CAR_B_WAIT_OUT_1') {
+          if (plc.outputs.Cancela_Out_1) {
+            sim.phase = 'CAR_B_ENTER_ECLUSA';
+          }
+        } else if (sim.phase === 'CAR_B_ENTER_ECLUSA') {
+          carB.x -= step;
+          if (carB.x < 485) plc.inputs.S_Saida_1 = false;
+          if (carB.x <= 352) {
+            carB.x = 352;
+            plc.inputs.S_Saida_2 = true;
+            sim.phase = 'CAR_B_WAIT_OUT_2';
+          }
+        } else if (sim.phase === 'CAR_B_WAIT_OUT_2') {
+          if (plc.outputs.Cancela_Out_2) {
+            setHudBanner('✅ Eclusa liberada para o Carro B! Saindo normalmente...');
+            sim.phase = 'CAR_B_EXIT';
+          }
+        } else if (sim.phase === 'CAR_B_EXIT') {
+          carB.x -= step;
+          if (carB.x < 315) plc.inputs.S_Saida_2 = false;
+          if (!obstructionOut) {
+            plc.inputs.Anti_Esmagamento_Out = (carB.x >= 245 && carB.x <= 292);
+          }
+          if (carB.x <= -35) {
+            if (!obstructionOut) plc.inputs.Anti_Esmagamento_Out = false;
+            twoCarSim = null;
+            setHudBanner(null);
+            addLog('✅ Teste de 2 carros na eclusa concluído com sucesso!', 'ok');
+          }
+        }
+
+        if (twoCarSim) {
+          let html = '';
+          if (carA.x > -35) html += renderCarSVG(carA.x, carA.y, carA.angle, carA.color, 'A');
+          if (carB.x > -35) html += renderCarSVG(carB.x, carB.y, carB.angle, carB.color, 'B');
+          layer.innerHTML = html;
+        } else {
+          layer.innerHTML = '';
+        }
+        return;
+      }
+
+      // --- SIMULAÇÃO DE 1 CARRO ---
+      if (!activeCar) {
+        layer.innerHTML = '';
+        return;
+      }
+
+      const step = (dtMs / 1000) * 145 * simSpeed;
+      const car = activeCar;
+
+      if (car.type === 'entry') {
+        if (car.state === 'APPROACH_SENSOR') {
+          car.x += step;
+          if (car.x >= 175) {
+            car.x = 175;
+            plc.inputs.S_Entrada = true;
+            car.state = 'WAIT_GATE';
+            car.waitTimer = 0;
+          }
+        } else if (car.state === 'WAIT_GATE') {
+          car.waitTimer += dtMs * simSpeed;
+          if (plc.outputs.Cancela_In) {
+            setHudBanner('✅ Cancela_In aberta! Veículo entrando no pátio...');
+            car.state = 'CROSS_GATE';
+          } else if (car.waitTimer > 900 && plc.outputs.Lotado) {
+            showToast('Estacionamento Lotado! Entrada bloqueada.');
+            plc.inputs.S_Entrada = false;
+            car.state = 'REVERSE_OUT';
+          }
+        } else if (car.state === 'CROSS_GATE') {
+          car.x += step;
+          if (car.x > 212) plc.inputs.S_Entrada = false;
+          if (!obstructionIn) {
+            plc.inputs.Anti_Esmagamento_In = (car.x >= 225 && car.x <= 272);
+          }
+          if (car.x >= 745) {
+            car.x = 745;
+            car.state = 'ENTER_YARD';
+          }
+        } else if (car.state === 'ENTER_YARD') {
+          car.angle = 90;
+          car.y += step;
+          if (car.y >= 180) {
+            activeCar = null;
+            setHudBanner(null);
+          }
+        } else if (car.state === 'REVERSE_OUT') {
+          car.x -= step;
+          if (car.x <= -30) {
+            activeCar = null;
+            setHudBanner(null);
+          }
+        }
+      } else if (car.type === 'exit') {
+        if (car.state === 'APPROACH_S1') {
+          car.x -= step;
+          if (car.x <= 525) {
+            car.x = 525;
+            plc.inputs.S_Saida_1 = true;
+            car.state = 'WAIT_OUT_1';
+          }
+        } else if (car.state === 'WAIT_OUT_1') {
+          if (plc.outputs.Cancela_Out_1) {
+            setHudBanner('🔓 Cancela_Out_1 aberta! Veículo entrando na zona de eclusa...');
+            car.state = 'ENTER_ECLUSA';
+          }
+        } else if (car.state === 'ENTER_ECLUSA') {
+          car.x -= step;
+          if (car.x < 485) plc.inputs.S_Saida_1 = false;
+          if (car.x <= 352) {
+            car.x = 352;
+            plc.inputs.S_Saida_2 = true;
+            car.state = 'WAIT_OUT_2';
+          }
+        } else if (car.state === 'WAIT_OUT_2') {
+          if (plc.outputs.Cancela_Out_2) {
+            setHudBanner('✅ Cancela_Out_1 fechou e Cancela_Out_2 abriu! Veículo saindo...');
+            car.state = 'EXIT_STREET';
+          }
+        } else if (car.state === 'EXIT_STREET') {
+          car.x -= step;
+          if (car.x < 315) plc.inputs.S_Saida_2 = false;
+          if (!obstructionOut) {
+            plc.inputs.Anti_Esmagamento_Out = (car.x >= 245 && car.x <= 292);
+          }
+          if (car.x <= -30) {
+            if (!obstructionOut) plc.inputs.Anti_Esmagamento_Out = false;
+            activeCar = null;
+            setHudBanner(null);
+          }
+        }
+      }
+
+      if (activeCar) {
+        layer.innerHTML = renderCarSVG(activeCar.x, activeCar.y, activeCar.angle, activeCar.color);
+      } else {
+        layer.innerHTML = '';
+      }
+    }
+
+    function renderCarSVG(x, y, angleDeg, color, badge = '') {
+      return `
+        <g transform="translate(${x}, ${y}) rotate(${angleDeg})">
+          <!-- Sombra -->
+          <rect x="-24" y="-13" width="48" height="28" rx="8" fill="#020617" opacity="0.55" transform="translate(2, 3)" />
+          <!-- Carroceria -->
+          <rect x="-24" y="-14" width="48" height="28" rx="8" fill="${color}" stroke="#0f172a" stroke-width="1.8" />
+          <!-- Para-brisa e vidro traseiro -->
+          <rect x="-12" y="-10" width="24" height="20" rx="4" fill="#0f172a" opacity="0.75" />
+          <rect x="-6" y="-8" width="12" height="16" rx="2" fill="${color}" opacity="0.85" />
+          <!-- Faróis dianteiros -->
+          <rect x="21" y="-11" width="3" height="6" rx="1" fill="#fef08a" />
+          <rect x="21" y="5" width="3" height="6" rx="1" fill="#fef08a" />
+          <!-- Lanternas traseiras -->
+          <rect x="-24" y="-11" width="2.5" height="6" rx="1" fill="#ef4444" />
+          <rect x="-24" y="5" width="2.5" height="6" rx="1" fill="#ef4444" />
+          ${badge ? `<text x="0" y="3.5" text-anchor="middle" fill="#020617" font-size="10" font-family="JetBrains Mono" font-weight="900" transform="rotate(${-angleDeg})">${badge}</text>` : ''}
+        </g>
+      `;
+    }
+
+    /*************************************************************************
+     * 5. AÇÕES DO USUÁRIO (ENTRADAS, OBSTRUÇÃO, VELOCIDADE, RESET)
+     *************************************************************************/
+    function toggleInput(key) {
+      plc.inputs[key] = !plc.inputs[key];
+      if (key === 'TemEnergia') {
+        if (!plc.inputs.TemEnergia) {
+          addLog('⚡ ENERGIA CORTADA! Rungs 9, 10 e 11 abrindo todas as cancelas em emergência.', 'danger');
+        } else {
+          addLog('⚡ Energia elétrica restaurada! Verificando sensores antiesmagamento (Rungs 12–14)...', 'ok');
+          const blocked = [];
+          if (plc.inputs.Anti_Esmagamento_In) blocked.push('Cancela_In');
+          if (plc.inputs.Anti_Esmagamento_Out) blocked.push('Cancela_Out_1 e Cancela_Out_2');
+          if (blocked.length > 0) {
+            showToast(`⚠ Obstáculo detectado! ${blocked.join(' e ')} permanece(m) aberta(s) por segurança.`);
+            addLog(`⚠ Retorno de energia com obstáculo: ${blocked.join(' e ')} aguardando desobstrução.`, 'warn');
+          }
+        }
+      } else {
+        addLog(`Entrada manual: ${key} = ${plc.inputs[key] ? 'TRUE' : 'FALSE'}`, 'info');
+      }
+      updateUI();
+    }
+
+    function toggleObstruction(side) {
+      if (side === 'in') {
+        obstructionIn = !obstructionIn;
+        plc.inputs.Anti_Esmagamento_In = obstructionIn;
+        document.getElementById('obstacle-in').classList.toggle('hidden', !obstructionIn);
+        document.getElementById('btn-obstruct-in-text').textContent = obstructionIn ? 'Limpar Entrada' : 'Obst. Entrada';
+        addLog(
+          obstructionIn ? '🚧 Obstáculo ativado em Anti_Esmagamento_In.' : '🚧 Obstáculo removido de Anti_Esmagamento_In.',
+          obstructionIn ? 'warn' : 'ok'
+        );
+      } else {
+        obstructionOut = !obstructionOut;
+        plc.inputs.Anti_Esmagamento_Out = obstructionOut;
+        document.getElementById('obstacle-out').classList.toggle('hidden', !obstructionOut);
+        document.getElementById('btn-obstruct-out-text').textContent = obstructionOut ? 'Limpar Saída' : 'Obst. Saída';
+        addLog(
+          obstructionOut ? '🚧 Obstáculo ativado em Anti_Esmagamento_Out.' : '🚧 Obstáculo removido de Anti_Esmagamento_Out.',
+          obstructionOut ? 'warn' : 'ok'
+        );
+      }
+      updateUI();
+    }
+
+    function setSimSpeed(spd) {
+      simSpeed = spd;
+      const b1 = document.getElementById('btn-speed-1');
+      const b2 = document.getElementById('btn-speed-2');
+      if (spd === 1) {
+        b1.className = 'px-2.5 py-1 rounded-md font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition';
+        b2.className = 'px-2.5 py-1 rounded-md font-bold text-slate-400 hover:text-white transition';
+      } else {
+        b2.className = 'px-2.5 py-1 rounded-md font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition';
+        b1.className = 'px-2.5 py-1 rounded-md font-bold text-slate-400 hover:text-white transition';
+      }
+    }
+
+    function resetSimulation() {
+      activeCar = null;
+      twoCarSim = null;
+      setHudBanner(null);
+      obstructionIn = false;
+      obstructionOut = false;
+      document.getElementById('obstacle-in').classList.add('hidden');
+      document.getElementById('obstacle-out').classList.add('hidden');
+      document.getElementById('btn-obstruct-in-text').textContent = 'Obst. Entrada';
+      document.getElementById('btn-obstruct-out-text').textContent = 'Obst. Saída';
+
+      plc.inputs = {
+        S_Entrada: false,
+        Anti_Esmagamento_In: false,
+        S_Saida_1: false,
+        S_Saida_2: false,
+        Anti_Esmagamento_Out: false,
+        TemEnergia: true
+      };
+      plc.outputs = {
+        Cancela_In: false,
+        Cancela_Out_1: false,
+        Cancela_Out_2: false,
+        Lotado: false,
+        Vazio: true,
+        Emerg_In: false,
+        Emerg_Out1: false,
+        Emerg_Out2: false
+      };
+      plc.counter = { PV: 5, CV: 0, QU: false, QD: true, prevCU: false, prevCD: false };
+      plc.timers.Tempo_Cancela = { IN: false, PT: 5000, ET: 0, Q: false };
+      plc.timers.Tempo_Saida = { IN: false, PT: 5000, ET: 0, Q: false };
+
+      addLog('Sistema reiniciado para o estado inicial.', 'warn');
+      updateUI();
+    }
+
+    function switchTab(tab) {
+      const isLadder = tab === 'ladder';
+      document.getElementById('tab-ladder').classList.toggle('hidden', !isLadder);
+      document.getElementById('tab-vars').classList.toggle('hidden', isLadder);
+
+      const btnL = document.getElementById('tab-btn-ladder');
+      const btnV = document.getElementById('tab-btn-vars');
+      if (isLadder) {
+        btnL.className = 'flex-1 py-3 px-4 text-xs sm:text-sm font-bold border-b-2 border-emerald-400 text-emerald-400 bg-slate-900/80 transition';
+        btnV.className = 'flex-1 py-3 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition';
+      } else {
+        btnV.className = 'flex-1 py-3 px-4 text-xs sm:text-sm font-bold border-b-2 border-emerald-400 text-emerald-400 bg-slate-900/80 transition';
+        btnL.className = 'flex-1 py-3 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition';
+      }
+    }
+
+    /*************************************************************************
+     * 6. ATUALIZAÇÃO DA INTERFACE (SCADA SVG, PAINEL MANUAL, LADDER, TABELA)
+     *************************************************************************/
+    function updateUI() {
+      updateParkingSVG();
+      updateManualControls();
+      updatePowerButtons();
+      renderLadder();
+      renderVarsTable();
+    }
+
+    function updateParkingSVG() {
+      const inp = plc.inputs;
+      const out = plc.outputs;
+      const cnt = plc.counter;
+      const tIn = plc.timers.Tempo_Cancela;
+      const tOut = plc.timers.Tempo_Saida;
+
+      // 1. Cancelas articuladas (0° fechada, -90° ou +90° aberta)
+      document.getElementById('arm-cancela-in').style.transform = out.Cancela_In ? 'rotate(-90deg)' : 'rotate(0deg)';
+      document.getElementById('arm-cancela-out-1').style.transform = out.Cancela_Out_1 ? 'rotate(90deg)' : 'rotate(0deg)';
+      document.getElementById('arm-cancela-out-2').style.transform = out.Cancela_Out_2 ? 'rotate(90deg)' : 'rotate(0deg)';
+
+      // Semáforos das cancelas
+      document.getElementById('sem-in').setAttribute('fill', out.Cancela_In ? '#10b981' : '#ef4444');
+      document.getElementById('sem-out-1').setAttribute('fill', out.Cancela_Out_1 ? '#10b981' : '#ef4444');
+      document.getElementById('sem-out-2').setAttribute('fill', out.Cancela_Out_2 ? '#10b981' : '#ef4444');
+
+      // 2. Sensores de presença (laços indutivos)
+      const setSensorStyle = (rectId, ledId, active) => {
+        document.getElementById(rectId).setAttribute('stroke', active ? '#06b6d4' : '#475569');
+        document.getElementById(rectId).setAttribute('fill', active ? '#083344' : '#0f172a');
+        document.getElementById(ledId).setAttribute('fill', active ? '#22d3ee' : '#334155');
+      };
+      setSensorStyle('rect-s-entrada', 'led-s-entrada', inp.S_Entrada);
+      setSensorStyle('rect-s-saida-1', 'led-s-saida-1', inp.S_Saida_1);
+      setSensorStyle('rect-s-saida-2', 'led-s-saida-2', inp.S_Saida_2);
+
+      // 3. Feixes Antiesmagamento
+      const beamIn = document.getElementById('beam-anti-in');
+      beamIn.setAttribute('stroke', inp.Anti_Esmagamento_In ? '#f59e0b' : '#ef4444');
+      beamIn.setAttribute('opacity', inp.Anti_Esmagamento_In ? '1' : '0.4');
+      beamIn.classList.toggle('beam-blocked', inp.Anti_Esmagamento_In);
+
+      const beamOut = document.getElementById('beam-anti-out');
+      beamOut.setAttribute('stroke', inp.Anti_Esmagamento_Out ? '#f59e0b' : '#ef4444');
+      beamOut.setAttribute('opacity', inp.Anti_Esmagamento_Out ? '1' : '0.4');
+      beamOut.classList.toggle('beam-blocked', inp.Anti_Esmagamento_Out);
+
+      // 4. Anéis de progresso dos Timers (circunferência = 2 * PI * 14 ≈ 87.96)
+      const circ = 87.96;
+      const pctIn = tIn.ET / tIn.PT;
+      document.getElementById('ring-tempo-cancela').setAttribute('stroke-dashoffset', (circ * (1 - pctIn)).toFixed(2));
+      document.getElementById('txt-tempo-cancela').textContent = (tIn.ET / 1000).toFixed(1) + 's';
+
+      const pctOut = tOut.ET / tOut.PT;
+      document.getElementById('ring-tempo-saida').setAttribute('stroke-dashoffset', (circ * (1 - pctOut)).toFixed(2));
+      document.getElementById('txt-tempo-saida').textContent = (tOut.ET / 1000).toFixed(1) + 's';
+
+      // 5. Painel LED e HUD
+      document.getElementById('hud-vagas').textContent = `${cnt.CV} / ${cnt.PV}`;
+      document.getElementById('led-panel-count').textContent = `${cnt.CV} / ${cnt.PV} VAGAS`;
+
+      const badge = document.getElementById('led-panel-badge');
+      const statusTxt = document.getElementById('led-panel-status');
+      const hudStatus = document.getElementById('hud-status');
+
+      if (out.Lotado) {
+        badge.setAttribute('fill', '#dc2626');
+        badge.classList.add('animate-pulse-fast');
+        statusTxt.textContent = 'LOTADO';
+        hudStatus.textContent = 'LOTADO';
+        hudStatus.className = 'text-red-400';
+      } else if (out.Vazio) {
+        badge.setAttribute('fill', '#1d4ed8');
+        badge.classList.remove('animate-pulse-fast');
+        statusTxt.textContent = 'VAZIO';
+        hudStatus.textContent = 'VAZIO';
+        hudStatus.className = 'text-blue-400';
+      } else {
+        badge.setAttribute('fill', '#059669');
+        badge.classList.remove('animate-pulse-fast');
+        statusTxt.textContent = 'DISPONÍVEL';
+        hudStatus.textContent = 'DISPONÍVEL';
+        hudStatus.className = 'text-emerald-400';
+      }
+
+      // 6. Carros estacionados sincronizados com ContadorVagas.CV
+      const parkedLayer = document.getElementById('parked-cars-layer');
+      const visibleCount = Math.min(5, Math.max(0, cnt.CV));
+      let parkedHTML = '';
+      for (let i = 0; i < visibleCount; i++) {
+        const slot = SLOT_COORDS[i];
+        parkedHTML += renderCarSVG(slot.x, slot.y, -90, CAR_COLORS[i % CAR_COLORS.length]);
+      }
+      parkedLayer.innerHTML = parkedHTML;
+
+      // 7. Modo Emergência (Falta de Energia) e Cadeado de Intertravamento (Rung 5)
+      const noPower = !inp.TemEnergia;
+      document.getElementById('power-outage-overlay').classList.toggle('hidden', !noPower);
+      document.getElementById('emergency-banner').classList.toggle('hidden', !noPower);
+
+      // Mostra cadeado vermelho na Cancela_Out_2 quando há carro em S_Saida_2 mas Out_1 ainda está aberta
+      const interlockLocked = inp.S_Saida_2 && !out.Vazio && out.Cancela_Out_1 && !out.Cancela_Out_2;
+      document.getElementById('lock-out-2').classList.toggle('hidden', !interlockLocked);
+    }
+
+    function updatePowerButtons() {
+      const on = plc.inputs.TemEnergia;
+      const topBtn = document.getElementById('btn-power-top');
+      const topTxt = document.getElementById('btn-power-top-text');
+      const actBtn = document.getElementById('btn-power-action');
+      const actTxt = document.getElementById('btn-power-action-text');
+
+      if (on) {
+        topBtn.className = 'flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition shadow-sm bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25';
+        topTxt.textContent = 'Energia: LIGADA';
+        actBtn.className = 'flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/40 text-xs font-bold transition active:scale-[0.98]';
+        actTxt.textContent = 'Cortar Energia';
+      } else {
+        topBtn.className = 'flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition shadow-sm bg-amber-500 text-slate-950 border-amber-300 animate-pulse-fast';
+        topTxt.textContent = 'SEM ENERGIA (EMERGÊNCIA)';
+        actBtn.className = 'flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition active:scale-[0.98]';
+        actTxt.textContent = 'Restaurar Energia';
+      }
+    }
+
+    function updateManualControls() {
+      const grid = document.getElementById('manual-inputs-grid');
+      grid.innerHTML = INPUT_META.map(item => {
+        const val = plc.inputs[item.key];
+        const isPower = item.key === 'TemEnergia';
+        const activeClasses = isPower
+          ? (val ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300' : 'bg-red-500/20 border-red-500/60 text-red-300')
+          : (val ? 'bg-cyan-500/15 border-cyan-400/60 text-cyan-200' : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700');
+
+        const dotClass = isPower
+          ? (val ? 'bg-emerald-400 shadow-[0_0_8px_#10b981]' : 'bg-red-500 shadow-[0_0_8px_#ef4444]')
+          : (val ? 'bg-cyan-400 shadow-[0_0_8px_#22d3ee]' : 'bg-slate-700');
+
+        return `
+          <button onclick="toggleInput('${item.key}')" class="flex items-center justify-between p-2.5 rounded-xl border text-left transition active:scale-[0.98] ${activeClasses}">
+            <div class="min-w-0 pr-2">
+              <div class="text-xs font-mono font-bold truncate">${item.label}</div>
+              <div class="text-[10px] opacity-75 truncate">${item.desc}</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-[10px] font-mono font-bold">${val ? '1' : '0'}</span>
+              <span class="w-2.5 h-2.5 rounded-full ${dotClass}"></span>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    /*************************************************************************
+     * 7. RENDERIZADOR DO DIAGRAMA LADDER VIVO (11 RUNGS EM SVG)
+     *************************************************************************/
+    function wire(x1, y1, x2, y2, on) {
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="2.2" class="${on ? 'ladder-wire-on' : 'ladder-wire-off'}" />`;
+    }
+
+    function contact(x, y, label, isNC, active, clickableKey = null) {
+      const cls = active ? 'ladder-wire-on' : 'ladder-wire-off';
+      const clickAttr = clickableKey ? `class="ladder-clickable" onclick="toggleInput('${clickableKey}')"` : '';
+      return `
+        <g ${clickAttr}>
+          <rect class="hit-bg" x="${x - 22}" y="${y - 22}" width="44" height="36" rx="4" fill="transparent" />
+          <text x="${x}" y="${y - 13}" text-anchor="middle" fill="${active ? '#34d399' : '#cbd5e1'}" font-size="8.5" font-family="JetBrains Mono" font-weight="700">${label}</text>
+          <line x1="${x - 8}" y1="${y - 8}" x2="${x - 8}" y2="${y + 8}" stroke-width="2.2" class="${cls}" />
+          <line x1="${x + 8}" y1="${y - 8}" x2="${x + 8}" y2="${y + 8}" stroke-width="2.2" class="${cls}" />
+          ${isNC ? `<line x1="${x - 6}" y1="${y + 7}" x2="${x + 6}" y2="${y - 7}" stroke-width="2" class="${cls}" />` : ''}
+        </g>
+      `;
+    }
+
+    function coil(x, y, label, type, active) {
+      const cls = active ? 'ladder-wire-on' : 'ladder-wire-off';
+      return `
+        <g>
+          <text x="${x}" y="${y - 13}" text-anchor="middle" fill="${active ? '#34d399' : '#cbd5e1'}" font-size="8.5" font-family="JetBrains Mono" font-weight="700">${label}</text>
+          <path d="M ${x - 8} ${y - 8} Q ${x - 14} ${y} ${x - 8} ${y + 8}" fill="none" stroke-width="2.2" class="${cls}" />
+          <path d="M ${x + 8} ${y - 8} Q ${x + 14} ${y} ${x + 8} ${y + 8}" fill="none" stroke-width="2.2" class="${cls}" />
+          ${type ? `<text x="${x}" y="${y + 3.5}" text-anchor="middle" fill="${active ? '#34d399' : '#e2e8f0'}" font-size="9.5" font-family="JetBrains Mono" font-weight="800">${type}</text>` : ''}
+        </g>
+      `;
+    }
+
+    function blockBox(x, y, title, type, lines, active) {
+      return `
+        <g>
+          <text x="${x + 42}" y="${y - 22}" text-anchor="middle" fill="#cbd5e1" font-size="8.5" font-family="JetBrains Mono" font-weight="700">${title}</text>
+          <rect x="${x}" y="${y - 16}" width="84" height="44" rx="4" fill="#0f172a" stroke="${active ? '#10b981' : '#475569'}" stroke-width="1.8" />
+          <rect x="${x}" y="${y - 16}" width="84" height="14" rx="3" fill="${active ? '#065f46' : '#1e293b'}" />
+          <text x="${x + 42}" y="${y - 6}" text-anchor="middle" fill="#f8fafc" font-size="8.5" font-family="JetBrains Mono" font-weight="800">${type}</text>
+          <text x="${x + 6}" y="${y + 9}" fill="#94a3b8" font-size="7.5" font-family="JetBrains Mono">${lines[0]}</text>
+          <text x="${x + 6}" y="${y + 21}" fill="#38bdf8" font-size="7.5" font-family="JetBrains Mono" font-weight="700">${lines[1]}</text>
+        </g>
+      `;
+    }
+
+    function renderRungSVG(num, height, content) {
+      return `
+        <div class="rounded-lg border border-slate-800/90 bg-slate-950/80 overflow-hidden">
+          <svg viewBox="0 0 540 ${height}" class="w-full h-auto block">
+            <!-- Trilho Esquerdo (Energizado) e Direito -->
+            <line x1="18" y1="0" x2="18" y2="${height}" stroke="#10b981" stroke-width="3" />
+            <line x1="522" y1="0" x2="522" y2="${height}" stroke="#475569" stroke-width="3" />
+            <text x="5" y="13" fill="#64748b" font-size="8" font-family="JetBrains Mono" font-weight="700">${num}</text>
+            ${content}
+          </svg>
+        </div>
+      `;
+    }
+
+    function renderLadder() {
+      const rp = plc.rungPower;
+      const cnt = plc.counter;
+      const tIn = plc.timers.Tempo_Cancela;
+      const tOut = plc.timers.Tempo_Saida;
+      const inp = plc.inputs;
+      const out = plc.outputs;
+
+      const html = [
+        // Rung 1
+        renderRungSVG('01', 48, `
+          ${wire(18, 28, 62, 28, true)}
+          ${contact(70, 28, 'S_Entrada', false, inp.S_Entrada, 'S_Entrada')}
+          ${wire(78, 28, 132, 28, rp.r1?.[1])}
+          ${contact(140, 28, 'Lotado', true, !out.Lotado)}
+          ${wire(148, 28, 466, 28, rp.r1?.[2])}
+          ${coil(478, 28, 'Cancela_In', 'S', out.Cancela_In)}
+          ${wire(490, 28, 522, 28, rp.r1?.[2])}
+        `),
+        // Rung 2
+        renderRungSVG('02', 66, `
+          ${wire(18, 34, 62, 34, true)}
+          ${contact(70, 34, 'Cancela_In', false, out.Cancela_In)}
+          ${wire(78, 34, 150, 34, rp.r2?.[1])}
+          ${blockBox(150, 34, 'ContadorVagas', 'CTU', [`PV: ${cnt.PV}  R: 0`, `CV: ${cnt.CV}  Q: ${cnt.QU ? 1 : 0}`], cnt.QU)}
+          ${wire(234, 34, 466, 34, rp.r2?.[2])}
+          ${coil(478, 34, 'Lotado', '', out.Lotado)}
+          ${wire(490, 34, 522, 34, rp.r2?.[2])}
+        `),
+        // Rung 3
+        renderRungSVG('03', 66, `
+          ${wire(18, 34, 52, 34, true)}
+          ${contact(60, 34, 'Cancela_In', false, out.Cancela_In)}
+          ${wire(68, 34, 115, 34, rp.r3?.[1])}
+          ${blockBox(115, 34, 'Tempo_Cancela', 'TON', [`PT: 5000ms`, `ET: ${Math.round(tIn.ET)}ms`], tIn.Q)}
+          ${wire(199, 34, 242, 34, rp.r3?.[2])}
+          ${contact(250, 34, 'TemEnergia', false, inp.TemEnergia, 'TemEnergia')}
+          ${wire(258, 34, 327, 34, rp.r3?.[3])}
+          ${contact(335, 34, 'Anti_Esmag_In', true, !inp.Anti_Esmagamento_In, 'Anti_Esmagamento_In')}
+          ${wire(343, 34, 466, 34, rp.r3?.[4])}
+          ${coil(478, 34, 'Cancela_In', 'R', rp.r3?.[4])}
+          ${wire(490, 34, 522, 34, rp.r3?.[4])}
+        `),
+        // Rung 4
+        renderRungSVG('04', 48, `
+          ${wire(18, 28, 62, 28, true)}
+          ${contact(70, 28, 'S_Saida_1', false, inp.S_Saida_1, 'S_Saida_1')}
+          ${wire(78, 28, 132, 28, rp.r4?.[1])}
+          ${contact(140, 28, 'Vazio', true, !out.Vazio)}
+          ${wire(148, 28, 466, 28, rp.r4?.[2])}
+          ${coil(478, 28, 'Cancela_Out_1', 'S', out.Cancela_Out_1)}
+          ${wire(490, 28, 522, 28, rp.r4?.[2])}
+        `),
+        // Rung 5
+        renderRungSVG('05', 48, `
+          ${wire(18, 28, 62, 28, true)}
+          ${contact(70, 28, 'S_Saida_2', false, inp.S_Saida_2, 'S_Saida_2')}
+          ${wire(78, 28, 132, 28, rp.r5?.[1])}
+          ${contact(140, 28, 'Vazio', true, !out.Vazio)}
+          ${wire(148, 28, 212, 28, rp.r5?.[2])}
+          ${contact(220, 28, 'Cancela_Out_1', true, !out.Cancela_Out_1)}
+          ${wire(228, 28, 466, 28, rp.r5?.[3])}
+          ${coil(478, 28, 'Cancela_Out_2', 'S', out.Cancela_Out_2)}
+          ${wire(490, 28, 522, 28, rp.r5?.[3])}
+        `),
+        // Rung 6
+        renderRungSVG('06', 48, `
+          ${wire(18, 28, 62, 28, true)}
+          ${contact(70, 28, 'S_Saida_2', false, inp.S_Saida_2, 'S_Saida_2')}
+          ${wire(78, 28, 142, 28, rp.r6?.[1])}
+          ${contact(150, 28, 'TemEnergia', false, inp.TemEnergia, 'TemEnergia')}
+          ${wire(158, 28, 237, 28, rp.r6?.[2])}
+          ${contact(245, 28, 'Anti_Esmag_Out', true, !inp.Anti_Esmagamento_Out, 'Anti_Esmagamento_Out')}
+          ${wire(253, 28, 466, 28, rp.r6?.[3])}
+          ${coil(478, 28, 'Cancela_Out_1', 'R', rp.r6?.[3])}
+          ${wire(490, 28, 522, 28, rp.r6?.[3])}
+        `),
+        // Rung 7
+        renderRungSVG('07', 66, `
+          ${wire(18, 34, 62, 34, true)}
+          ${contact(70, 34, 'Cancela_Out_2', false, out.Cancela_Out_2)}
+          ${wire(78, 34, 150, 34, rp.r7?.[1])}
+          ${blockBox(150, 34, 'ContadorVagas', 'CTD', [`PV: ${cnt.PV}  LD: 0`, `CV: ${cnt.CV}  Q: ${cnt.QD ? 1 : 0}`], cnt.QD)}
+          ${wire(234, 34, 466, 34, rp.r7?.[2])}
+          ${coil(478, 34, 'Vazio', '', out.Vazio)}
+          ${wire(490, 34, 522, 34, rp.r7?.[2])}
+        `),
+        // Rung 8
+        renderRungSVG('08', 66, `
+          ${wire(18, 34, 52, 34, true)}
+          ${contact(60, 34, 'Cancela_Out_2', false, out.Cancela_Out_2)}
+          ${wire(68, 34, 115, 34, rp.r8?.[1])}
+          ${blockBox(115, 34, 'Tempo_Saida', 'TON', [`PT: 5000ms`, `ET: ${Math.round(tOut.ET)}ms`], tOut.Q)}
+          ${wire(199, 34, 242, 34, rp.r8?.[2])}
+          ${contact(250, 34, 'TemEnergia', false, inp.TemEnergia, 'TemEnergia')}
+          ${wire(258, 34, 327, 34, rp.r8?.[3])}
+          ${contact(335, 34, 'Anti_Esmag_Out', true, !inp.Anti_Esmagamento_Out, 'Anti_Esmagamento_Out')}
+          ${wire(343, 34, 466, 34, rp.r8?.[4])}
+          ${coil(478, 34, 'Cancela_Out_2', 'R', rp.r8?.[4])}
+          ${wire(490, 34, 522, 34, rp.r8?.[4])}
+        `),
+        // Rung 9
+        renderRungSVG('09', 46, `
+          ${wire(18, 26, 62, 26, true)}
+          ${contact(70, 26, 'TemEnergia', true, !inp.TemEnergia, 'TemEnergia')}
+          ${wire(78, 26, 466, 26, rp.r9?.[1])}
+          ${coil(478, 26, 'Cancela_In / E_In', 'S', rp.r9?.[1])}
+          ${wire(490, 26, 522, 26, rp.r9?.[1])}
+        `),
+        // Rung 10
+        renderRungSVG('10', 46, `
+          ${wire(18, 26, 62, 26, true)}
+          ${contact(70, 26, 'TemEnergia', true, !inp.TemEnergia, 'TemEnergia')}
+          ${wire(78, 26, 466, 26, rp.r10?.[1])}
+          ${coil(478, 26, 'Out_1 / E_O1', 'S', rp.r10?.[1])}
+          ${wire(490, 26, 522, 26, rp.r10?.[1])}
+        `),
+        // Rung 11
+        renderRungSVG('11', 46, `
+          ${wire(18, 26, 62, 26, true)}
+          ${contact(70, 26, 'TemEnergia', true, !inp.TemEnergia, 'TemEnergia')}
+          ${wire(78, 26, 466, 26, rp.r11?.[1])}
+          ${coil(478, 26, 'Out_2 / E_O2', 'S', rp.r11?.[1])}
+          ${wire(490, 26, 522, 26, rp.r11?.[1])}
+        `),
+        // Divisor visual para Rungs 12-14
+        `<div class="px-2 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded">
+          ⚡ Retorno Seguro de Energia (Rungs 12–14)
+        </div>`,
+        // Rung 12
+        renderRungSVG('12', 48, `
+          ${wire(18, 28, 62, 28, true)}
+          ${contact(70, 28, 'Emerg_In', false, out.Emerg_In)}
+          ${wire(78, 28, 142, 28, rp.r12?.[1])}
+          ${contact(150, 28, 'TemEnergia', false, inp.TemEnergia, 'TemEnergia')}
+          ${wire(158, 28, 237, 28, rp.r12?.[2])}
+          ${contact(245, 28, 'Anti_Esmag_In', true, !inp.Anti_Esmagamento_In, 'Anti_Esmagamento_In')}
+          ${wire(253, 28, 466, 28, rp.r12?.[3])}
+          ${coil(478, 28, 'Cancela_In', 'R', rp.r12?.[3])}
+          ${wire(490, 28, 522, 28, rp.r12?.[3])}
+        `),
+        // Rung 13
+        renderRungSVG('13', 48, `
+          ${wire(18, 28, 62, 28, true)}
+          ${contact(70, 28, 'Emerg_Out1', false, out.Emerg_Out1)}
+          ${wire(78, 28, 142, 28, rp.r13?.[1])}
+          ${contact(150, 28, 'TemEnergia', false, inp.TemEnergia, 'TemEnergia')}
+          ${wire(158, 28, 237, 28, rp.r13?.[2])}
+          ${contact(245, 28, 'Anti_Esmag_Out', true, !inp.Anti_Esmagamento_Out, 'Anti_Esmagamento_Out')}
+          ${wire(253, 28, 466, 28, rp.r13?.[3])}
+          ${coil(478, 28, 'Cancela_Out_1', 'R', rp.r13?.[3])}
+          ${wire(490, 28, 522, 28, rp.r13?.[3])}
+        `),
+        // Rung 14
+        renderRungSVG('14', 48, `
+          ${wire(18, 28, 62, 28, true)}
+          ${contact(70, 28, 'Emerg_Out2', false, out.Emerg_Out2)}
+          ${wire(78, 28, 142, 28, rp.r14?.[1])}
+          ${contact(150, 28, 'TemEnergia', false, inp.TemEnergia, 'TemEnergia')}
+          ${wire(158, 28, 237, 28, rp.r14?.[2])}
+          ${contact(245, 28, 'Anti_Esmag_Out', true, !inp.Anti_Esmagamento_Out, 'Anti_Esmagamento_Out')}
+          ${wire(253, 28, 466, 28, rp.r14?.[3])}
+          ${coil(478, 28, 'Cancela_Out_2', 'R', rp.r14?.[3])}
+          ${wire(490, 28, 522, 28, rp.r14?.[3])}
+        `)
+      ].join('');
+
+      document.getElementById('ladder-container').innerHTML = html;
+    }
+
+    /*************************************************************************
+     * 8. RENDERIZAÇÃO DA TABELA DE VARIÁVEIS (TAGS)
+     *************************************************************************/
+    function renderVarsTable() {
+      const tbody = document.getElementById('vars-table-body');
+      const boolBadge = (val) => val
+        ? `<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold">TRUE</span>`
+        : `<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400">FALSE</span>`;
+
+      const timerBar = (t) => {
+        const pct = Math.min(100, (t.ET / t.PT) * 100);
+        return `
+          <div class="flex items-center gap-2">
+            <div class="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div class="h-full bg-emerald-400 transition-all duration-75" style="width:${pct}%"></div>
+            </div>
+            <span class="text-[11px] text-cyan-300 w-16 text-right">${Math.round(t.ET)}ms</span>
+          </div>
+        `;
+      };
+
+      const rows = [
+        ['S_Entrada', 'Bool (In)', boolBadge(plc.inputs.S_Entrada)],
+        ['Anti_Esmagamento_In', 'Bool (In)', boolBadge(plc.inputs.Anti_Esmagamento_In)],
+        ['S_Saida_1', 'Bool (In)', boolBadge(plc.inputs.S_Saida_1)],
+        ['S_Saida_2', 'Bool (In)', boolBadge(plc.inputs.S_Saida_2)],
+        ['Anti_Esmagamento_Out', 'Bool (In)', boolBadge(plc.inputs.Anti_Esmagamento_Out)],
+        ['TemEnergia', 'Bool (In)', boolBadge(plc.inputs.TemEnergia)],
+        ['Cancela_In', 'Bool (Out)', boolBadge(plc.outputs.Cancela_In)],
+        ['Cancela_Out_1', 'Bool (Out)', boolBadge(plc.outputs.Cancela_Out_1)],
+        ['Cancela_Out_2', 'Bool (Out)', boolBadge(plc.outputs.Cancela_Out_2)],
+        ['Lotado', 'Bool (Out)', boolBadge(plc.outputs.Lotado)],
+        ['Vazio', 'Bool (Out)', boolBadge(plc.outputs.Vazio)],
+        ['Emerg_In', 'Bool (Mem)', boolBadge(plc.outputs.Emerg_In)],
+        ['Emerg_Out1', 'Bool (Mem)', boolBadge(plc.outputs.Emerg_Out1)],
+        ['Emerg_Out2', 'Bool (Mem)', boolBadge(plc.outputs.Emerg_Out2)],
+        ['ContadorVagas', 'Counter', `<span class="text-white font-bold">CV: ${plc.counter.CV}</span> <span class="text-slate-400">/ PV: ${plc.counter.PV}</span>`],
+        ['Tempo_Cancela', 'Timer TON', timerBar(plc.timers.Tempo_Cancela)],
+        ['Tempo_Saida', 'Timer TON', timerBar(plc.timers.Tempo_Saida)]
+      ];
+
+      tbody.innerHTML = rows.map(([name, type, val]) => `
+        <tr class="hover:bg-slate-800/40">
+          <td class="py-1.5 px-3 font-semibold text-slate-200">${name}</td>
+          <td class="py-1.5 px-3 text-slate-400">${type}</td>
+          <td class="py-1.5 px-3">${val}</td>
+        </tr>
+      `).join('');
+    }
+
+    /*************************************************************************
+     * 9. INICIALIZAÇÃO DOS LOOPS (SCAN 50ms + ANIMAÇÃO 60fps)
+     *************************************************************************/
+    let lastAnimTime = performance.now();
+    function animationLoop(now) {
+      const dt = Math.min(100, now - lastAnimTime);
+      lastAnimTime = now;
+      updateMovingCar(dt);
+      requestAnimationFrame(animationLoop);
+    }
+
+    window.onload = function () {
+      addLog('CLP SafeGate inicializado (Ciclo de varredura: 50ms).', 'ok');
+      scanPLC(0);
+      setInterval(() => scanPLC(SCAN_MS), SCAN_MS);
+      requestAnimationFrame(animationLoop);
+    };
+  </script>
+</body>
+</html>
