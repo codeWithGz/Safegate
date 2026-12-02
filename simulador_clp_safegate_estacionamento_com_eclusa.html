@@ -421,6 +421,7 @@
             <h3 class="text-sm font-bold text-white">Painel de Entradas Manuais (Sensores & Chaves do CLP)</h3>
             <p class="text-xs text-slate-400">Alterne qualquer entrada diretamente para testar o comportamento das 14 rungs.</p>
           </div>
+          <span class="text-[11px] font-mono text-slate-500 hidden sm:inline">Clique para alternar (Toggle)</span>
         </div>
 
         <div id="manual-inputs-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -444,6 +445,7 @@
       <!-- Conteúdo Aba 1: Diagrama Ladder Vivo -->
       <div id="tab-ladder" class="flex-1 overflow-y-auto p-3 bg-[#0b1120]">
         <div class="mb-2 flex items-center justify-between text-[11px] text-slate-400 px-1">
+          <span>💡 Dica: clique nos contatos de entrada no diagrama para alterná-los.</span>
           <span class="font-mono text-emerald-400">● Energizado</span>
         </div>
         <div id="ladder-container" class="flex flex-col gap-1.5">
@@ -768,11 +770,14 @@
     }
 
     /*************************************************************************
-     * 4. SISTEMA DE VEÍCULOS ANIMADOS (ENTRADA, SAÍDA E 2 CARROS NA ECLUSA)
+     * 4. SISTEMA DE VEÍCULOS ANIMADOS (PISTAS DE ENTRADA E SAÍDA INDEPENDENTES)
      *************************************************************************/
     const CAR_COLORS = ['#38bdf8', '#f97316', '#a855f7', '#10b981', '#ec4899', '#eab308'];
-    let activeCar = null;    // Cenário de 1 carro (entrada ou saída)
+    let entryCar = null;     // Veículo independente na pista de entrada
+    let exitCar = null;      // Veículo independente na pista de saída
     let twoCarSim = null;    // Cenário especial de 2 carros tentando sair juntos
+    let hudEntry = null;     // Mensagem HUD da pista de entrada
+    let hudExit = null;      // Mensagem HUD da pista de saída
     const SLOT_COORDS = [
       { x: 369, y: 268 },
       { x: 447, y: 268 },
@@ -781,13 +786,27 @@
       { x: 681, y: 268 }
     ];
 
-    function setHudBanner(text, variant = 'info') {
+    function refreshHudBanner() {
       const el = document.getElementById('scene-hud-banner');
-      if (!text) {
+      const msgs = [];
+      let variant = 'info';
+      const priority = { info: 1, warn: 2, danger: 3 };
+
+      if (hudEntry) {
+        msgs.push(hudEntry.text);
+        if (priority[hudEntry.variant] > priority[variant]) variant = hudEntry.variant;
+      }
+      if (hudExit) {
+        msgs.push(hudExit.text);
+        if (priority[hudExit.variant] > priority[variant]) variant = hudExit.variant;
+      }
+
+      if (msgs.length === 0) {
         el.classList.add('hidden');
         return;
       }
-      el.textContent = text;
+
+      el.textContent = msgs.join('  •  ');
       el.classList.remove('hidden');
       if (variant === 'danger') {
         el.className = 'absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-[92%] px-4 py-2 rounded-xl bg-red-600/95 text-white text-xs font-extrabold shadow-lg border border-red-300 backdrop-blur text-center';
@@ -796,6 +815,16 @@
       } else {
         el.className = 'absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-[92%] px-4 py-2 rounded-xl bg-slate-900/95 text-cyan-200 text-xs font-semibold shadow-lg border border-cyan-500/50 backdrop-blur text-center';
       }
+    }
+
+    function setEntryHud(text, variant = 'info') {
+      hudEntry = text ? { text, variant } : null;
+      refreshHudBanner();
+    }
+
+    function setExitHud(text, variant = 'info') {
+      hudExit = text ? { text, variant } : null;
+      refreshHudBanner();
     }
 
     function showToast(msg) {
@@ -807,13 +836,12 @@
     }
 
     function spawnEntryCar() {
-      if (activeCar || twoCarSim) {
-        showToast('Aguarde a simulação atual concluir!');
+      if (entryCar) {
+        showToast('Já há um carro na pista de entrada!');
         return;
       }
       const color = CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
-      activeCar = {
-        type: 'entry',
+      entryCar = {
         x: 35,
         y: 86,
         angle: 0,
@@ -821,13 +849,13 @@
         state: 'APPROACH_SENSOR',
         waitTimer: 0
       };
-      setHudBanner('🚗 Veículo se aproximando do sensor S_Entrada...');
+      setEntryHud('🚗 Entrada: se aproximando de S_Entrada...');
       addLog('Cenário: Veículo se aproximando da entrada...', 'info');
     }
 
     function spawnExitCar() {
-      if (activeCar || twoCarSim) {
-        showToast('Aguarde a simulação atual concluir!');
+      if (exitCar || twoCarSim) {
+        showToast('Já há veículo(s) na pista de saída!');
         return;
       }
       if (plc.counter.CV <= 0) {
@@ -835,8 +863,7 @@
         return;
       }
       const color = CAR_COLORS[(plc.counter.CV - 1) % CAR_COLORS.length];
-      activeCar = {
-        type: 'exit',
+      exitCar = {
         x: 745,
         y: 396,
         angle: 180,
@@ -844,13 +871,13 @@
         state: 'APPROACH_S1',
         waitTimer: 0
       };
-      setHudBanner('🚙 Veículo saindo do pátio em direção à eclusa...');
+      setExitHud('🚙 Saída: veículo indo para a eclusa...');
       addLog('Cenário: Veículo saindo do pátio em direção à eclusa...', 'info');
     }
 
     function spawnTwoExitCars() {
-      if (activeCar || twoCarSim) {
-        showToast('Aguarde a simulação atual concluir!');
+      if (exitCar || twoCarSim) {
+        showToast('Aguarde a pista de saída ficar livre!');
         return;
       }
       if (!plc.inputs.TemEnergia) {
@@ -872,17 +899,70 @@
         carA: { x: 700, y: 396, angle: 180, color: '#38bdf8', label: 'A' },
         carB: { x: 770, y: 396, angle: 180, color: '#f97316', label: 'B' }
       };
-      setHudBanner('🚙🚗 TESTE ECLUSA: Carro A (azul) e Carro B (laranja) tentando sair colados!', 'warn');
+      setExitHud('🚙🚗 TESTE ECLUSA: Carro A e Carro B tentando sair colados!', 'warn');
       addLog('🚨 Iniciando simulação: 2 carros tentando sair simultaneamente (efeito carona)!', 'warn');
     }
 
-    function updateMovingCar(dtMs) {
+    function updateMovingCars(dtMs) {
       const layer = document.getElementById('moving-cars-layer');
+      const step = (dtMs / 1000) * 145 * simSpeed;
+      let carsHTML = '';
 
-      // --- SIMULAÇÃO DE 2 CARROS SAINDO JUNTOS ---
+      // --- 1. PISTA DE ENTRADA (INDEPENDENTE) ---
+      if (entryCar) {
+        const car = entryCar;
+        if (car.state === 'APPROACH_SENSOR') {
+          car.x += step;
+          if (car.x >= 175) {
+            car.x = 175;
+            plc.inputs.S_Entrada = true;
+            car.state = 'WAIT_GATE';
+            car.waitTimer = 0;
+          }
+        } else if (car.state === 'WAIT_GATE') {
+          car.waitTimer += dtMs * simSpeed;
+          if (plc.outputs.Cancela_In) {
+            setEntryHud('✅ Entrada: Cancela_In aberta, veículo entrando...');
+            car.state = 'CROSS_GATE';
+          } else if (car.waitTimer > 900 && plc.outputs.Lotado) {
+            showToast('Estacionamento Lotado! Entrada bloqueada.');
+            plc.inputs.S_Entrada = false;
+            car.state = 'REVERSE_OUT';
+          }
+        } else if (car.state === 'CROSS_GATE') {
+          car.x += step;
+          if (car.x > 212) plc.inputs.S_Entrada = false;
+          if (!obstructionIn) {
+            plc.inputs.Anti_Esmagamento_In = (car.x >= 225 && car.x <= 272);
+          }
+          if (car.x >= 745) {
+            car.x = 745;
+            if (!obstructionIn) plc.inputs.Anti_Esmagamento_In = false;
+            car.state = 'ENTER_YARD';
+          }
+        } else if (car.state === 'ENTER_YARD') {
+          car.angle = 90;
+          car.y += step;
+          if (car.y >= 180) {
+            entryCar = null;
+            setEntryHud(null);
+          }
+        } else if (car.state === 'REVERSE_OUT') {
+          car.x -= step;
+          if (car.x <= -30) {
+            entryCar = null;
+            setEntryHud(null);
+          }
+        }
+
+        if (entryCar) {
+          carsHTML += renderCarSVG(entryCar.x, entryCar.y, entryCar.angle, entryCar.color);
+        }
+      }
+
+      // --- 2. PISTA DE SAÍDA (INDEPENDENTE: 2 CARROS OU 1 CARRO) ---
       if (twoCarSim) {
         const sim = twoCarSim;
-        const step = (dtMs / 1000) * 145 * simSpeed;
         const { carA, carB } = sim;
 
         if (sim.phase === 'APPROACH_S1') {
@@ -895,30 +975,29 @@
           }
         } else if (sim.phase === 'WAIT_OUT_1') {
           if (plc.outputs.Cancela_Out_1) {
-            setHudBanner('🔓 Cancela_Out_1 abriu! Carro A entra na eclusa e Carro B tenta passar junto...', 'warn');
+            setExitHud('🔓 Saída: Out_1 abriu! Carro A entra e Carro B tenta passar junto...', 'warn');
             sim.phase = 'TAILGATE_INTO_ECLUSA';
           }
         } else if (sim.phase === 'TAILGATE_INTO_ECLUSA') {
           carA.x -= step;
           carB.x -= step;
-          // Carro B cola embaixo da Cancela_Out_1 mantendo S_Saida_1 e disparando Anti_Esmagamento_Out
           if (carB.x <= 515) plc.inputs.S_Saida_1 = true;
           if (carA.x <= 352) {
             carA.x = 352;
-            carB.x = 465; // Exatamente sob Cancela_Out_1 / sensor
+            carB.x = 465;
             plc.inputs.S_Saida_2 = true;
             plc.inputs.S_Saida_1 = true;
             plc.inputs.Anti_Esmagamento_Out = true;
             sim.phase = 'INTERLOCK_PAUSE';
             sim.timer = 0;
-            setHudBanner('🔒 INTERTRAVAMENTO ATIVO: 2 carros detectados! Rung 5 bloqueia Cancela_Out_2 enquanto Cancela_Out_1 estiver aberta.', 'danger');
+            setExitHud('🔒 INTERTRAVAMENTO: 2 carros detectados! Rung 5 bloqueia Cancela_Out_2.', 'danger');
             addLog('🔒 INTERTRAVAMENTO: Carro B sob Cancela_Out_1 (Anti_Esmag_Out=TRUE) impede fechamento → Rung 5 bloqueia Cancela_Out_2!', 'danger');
           }
         } else if (sim.phase === 'INTERLOCK_PAUSE') {
           sim.timer += dtMs * simSpeed;
           if (sim.timer >= 4000) {
             sim.phase = 'CAR_B_REVERSE';
-            setHudBanner('↩ Carro B dá ré para liberar o sensor antiesmagamento e a Cancela_Out_1...', 'warn');
+            setExitHud('↩ Saída: Carro B recua para liberar o sensor antiesmagamento...', 'warn');
             addLog('↩ Carro B recuando para fora da zona do sensor...', 'info');
           }
         } else if (sim.phase === 'CAR_B_REVERSE') {
@@ -930,9 +1009,8 @@
             sim.phase = 'WAIT_OUT_2_FOR_A';
           }
         } else if (sim.phase === 'WAIT_OUT_2_FOR_A') {
-          // Rung 6 fecha Cancela_Out_1 -> Rung 5 abre Cancela_Out_2
           if (plc.outputs.Cancela_Out_2) {
-            setHudBanner('✅ Cancela_Out_1 fechou! Rung 5 liberou Cancela_Out_2 → Carro A saindo!', 'info');
+            setExitHud('✅ Saída: Out_1 fechou e Out_2 abriu → Carro A saindo!', 'info');
             sim.phase = 'CAR_A_EXIT';
           }
         } else if (sim.phase === 'CAR_A_EXIT') {
@@ -944,12 +1022,12 @@
           if (carA.x <= -35) {
             if (!obstructionOut) plc.inputs.Anti_Esmagamento_Out = false;
             sim.phase = 'WAIT_OUT_2_CLOSE';
-            setHudBanner('⏳ Carro A saiu! Aguardando Tempo_Saida (5s) fechar Cancela_Out_2 para Carro B avançar...');
+            setExitHud('⏳ Saída: aguardando Tempo_Saida (5s) fechar Out_2 para Carro B...');
           }
         } else if (sim.phase === 'WAIT_OUT_2_CLOSE') {
           if (!plc.outputs.Cancela_Out_2) {
             sim.phase = 'CAR_B_APPROACH_S1';
-            setHudBanner('🚙 Cancela_Out_2 fechada! Agora Carro B avança sozinho pela eclusa...');
+            setExitHud('🚙 Saída: Out_2 fechada! Carro B avançando sozinho pela eclusa...');
           }
         } else if (sim.phase === 'CAR_B_APPROACH_S1') {
           carB.x -= step;
@@ -972,7 +1050,7 @@
           }
         } else if (sim.phase === 'CAR_B_WAIT_OUT_2') {
           if (plc.outputs.Cancela_Out_2) {
-            setHudBanner('✅ Eclusa liberada para o Carro B! Saindo normalmente...');
+            setExitHud('✅ Saída: eclusa liberada para o Carro B!');
             sim.phase = 'CAR_B_EXIT';
           }
         } else if (sim.phase === 'CAR_B_EXIT') {
@@ -984,75 +1062,17 @@
           if (carB.x <= -35) {
             if (!obstructionOut) plc.inputs.Anti_Esmagamento_Out = false;
             twoCarSim = null;
-            setHudBanner(null);
+            setExitHud(null);
             addLog('✅ Teste de 2 carros na eclusa concluído com sucesso!', 'ok');
           }
         }
 
         if (twoCarSim) {
-          let html = '';
-          if (carA.x > -35) html += renderCarSVG(carA.x, carA.y, carA.angle, carA.color, 'A');
-          if (carB.x > -35) html += renderCarSVG(carB.x, carB.y, carB.angle, carB.color, 'B');
-          layer.innerHTML = html;
-        } else {
-          layer.innerHTML = '';
+          if (carA.x > -35) carsHTML += renderCarSVG(carA.x, carA.y, carA.angle, carA.color, 'A');
+          if (carB.x > -35) carsHTML += renderCarSVG(carB.x, carB.y, carB.angle, carB.color, 'B');
         }
-        return;
-      }
-
-      // --- SIMULAÇÃO DE 1 CARRO ---
-      if (!activeCar) {
-        layer.innerHTML = '';
-        return;
-      }
-
-      const step = (dtMs / 1000) * 145 * simSpeed;
-      const car = activeCar;
-
-      if (car.type === 'entry') {
-        if (car.state === 'APPROACH_SENSOR') {
-          car.x += step;
-          if (car.x >= 175) {
-            car.x = 175;
-            plc.inputs.S_Entrada = true;
-            car.state = 'WAIT_GATE';
-            car.waitTimer = 0;
-          }
-        } else if (car.state === 'WAIT_GATE') {
-          car.waitTimer += dtMs * simSpeed;
-          if (plc.outputs.Cancela_In) {
-            setHudBanner('✅ Cancela_In aberta! Veículo entrando no pátio...');
-            car.state = 'CROSS_GATE';
-          } else if (car.waitTimer > 900 && plc.outputs.Lotado) {
-            showToast('Estacionamento Lotado! Entrada bloqueada.');
-            plc.inputs.S_Entrada = false;
-            car.state = 'REVERSE_OUT';
-          }
-        } else if (car.state === 'CROSS_GATE') {
-          car.x += step;
-          if (car.x > 212) plc.inputs.S_Entrada = false;
-          if (!obstructionIn) {
-            plc.inputs.Anti_Esmagamento_In = (car.x >= 225 && car.x <= 272);
-          }
-          if (car.x >= 745) {
-            car.x = 745;
-            car.state = 'ENTER_YARD';
-          }
-        } else if (car.state === 'ENTER_YARD') {
-          car.angle = 90;
-          car.y += step;
-          if (car.y >= 180) {
-            activeCar = null;
-            setHudBanner(null);
-          }
-        } else if (car.state === 'REVERSE_OUT') {
-          car.x -= step;
-          if (car.x <= -30) {
-            activeCar = null;
-            setHudBanner(null);
-          }
-        }
-      } else if (car.type === 'exit') {
+      } else if (exitCar) {
+        const car = exitCar;
         if (car.state === 'APPROACH_S1') {
           car.x -= step;
           if (car.x <= 525) {
@@ -1062,7 +1082,7 @@
           }
         } else if (car.state === 'WAIT_OUT_1') {
           if (plc.outputs.Cancela_Out_1) {
-            setHudBanner('🔓 Cancela_Out_1 aberta! Veículo entrando na zona de eclusa...');
+            setExitHud('🔓 Saída: Out_1 aberta, entrando na eclusa...');
             car.state = 'ENTER_ECLUSA';
           }
         } else if (car.state === 'ENTER_ECLUSA') {
@@ -1075,7 +1095,7 @@
           }
         } else if (car.state === 'WAIT_OUT_2') {
           if (plc.outputs.Cancela_Out_2) {
-            setHudBanner('✅ Cancela_Out_1 fechou e Cancela_Out_2 abriu! Veículo saindo...');
+            setExitHud('✅ Saída: Out_1 fechou e Out_2 abriu!');
             car.state = 'EXIT_STREET';
           }
         } else if (car.state === 'EXIT_STREET') {
@@ -1086,17 +1106,17 @@
           }
           if (car.x <= -30) {
             if (!obstructionOut) plc.inputs.Anti_Esmagamento_Out = false;
-            activeCar = null;
-            setHudBanner(null);
+            exitCar = null;
+            setExitHud(null);
           }
+        }
+
+        if (exitCar) {
+          carsHTML += renderCarSVG(exitCar.x, exitCar.y, exitCar.angle, exitCar.color);
         }
       }
 
-      if (activeCar) {
-        layer.innerHTML = renderCarSVG(activeCar.x, activeCar.y, activeCar.angle, activeCar.color);
-      } else {
-        layer.innerHTML = '';
-      }
+      layer.innerHTML = carsHTML;
     }
 
     function renderCarSVG(x, y, angleDeg, color, badge = '') {
@@ -1181,9 +1201,11 @@
     }
 
     function resetSimulation() {
-      activeCar = null;
+      entryCar = null;
+      exitCar = null;
       twoCarSim = null;
-      setHudBanner(null);
+      setEntryHud(null);
+      setExitHud(null);
       obstructionIn = false;
       obstructionOut = false;
       document.getElementById('obstacle-in').classList.add('hidden');
@@ -1675,7 +1697,7 @@
     function animationLoop(now) {
       const dt = Math.min(100, now - lastAnimTime);
       lastAnimTime = now;
-      updateMovingCar(dt);
+      updateMovingCars(dt);
       requestAnimationFrame(animationLoop);
     }
 
